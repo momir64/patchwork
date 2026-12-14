@@ -50,6 +50,7 @@ def build_parser():
     sp.add_argument("--no-posters", action="store_true", help="skip downloading covers")
     sp.add_argument("--metadata", action="store_true", help="also fetch genres / country (about 1 artist per second)")
     sub.add_parser("spotify-login", help="sign in to Spotify in the browser, so that sync can read your account")
+    sub.add_parser("trakt-login", help="sign in to Trakt, so that sync can read your whole history")
     i = sub.add_parser("import-legacy", help="import the old series_collage folder")
     i.add_argument("path", type=Path)
     return p
@@ -109,6 +110,9 @@ def run(argv):
         from .sources import spotify_user
         print("Opening Spotify in the browser. Redirect address of your app:", spotify_user.redirect(Config()))
         print("Signed in as", spotify_user.sign_in(Config()))
+    elif a.cmd == "trakt-login":
+        from .sources import trakt_user
+        print("Signed in as", trakt_user.sign_in(Config(), lambda code, url: print(f"Enter the code {code} at {url}", flush=True)))
     elif a.cmd == "import-legacy":
         from .importer import import_legacy
         import_legacy(a.path)

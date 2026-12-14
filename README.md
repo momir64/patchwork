@@ -54,11 +54,18 @@ connection* button. The same values can be placed in a `.env` file (see `.env.ex
 | Service | What you need |
 | --- | --- |
 | Sonarr / Radarr | address and API key |
-| Trakt | a Client ID from your own Trakt app, and your public username |
+| Trakt | a Client ID from your own Trakt app, your username, and a sign-in (see below) |
 | Last.fm | an API key and your username |
 | TMDB | an API key, used for missing posters and details |
 | Spotify account | your own free Spotify app (see below), for syncing saved albums and top songs and for release years and covers |
 | Spotify file import | nothing to set up; import the data export you can request from Spotify, better for large libraries |
+
+To set up Trakt:
+
+1. Create an app in your [Trakt app settings](https://app.trakt.tv/settings/apps/api). Only its Client ID is used.
+2. Paste it and your username on the **Trakt** page in the app Settings, press *Sign in* and enter the shown code on the page that opens.
+
+Without the sign-in Trakt only gives out the newest 25 entries of each list.
 
 To set up the Spotify account:
 
@@ -66,7 +73,7 @@ To set up the Spotify account:
 2. Paste its Client ID and secret on the **Spotify** page in the app Settings and press *Sign in*.
 3. Choose what to import. Top songs are on by default.
 
-API keys and the Spotify sign-in are stored in plain text in `.env` and `data/`.
+API keys and the Spotify and Trakt sign-ins are stored in plain text in `.env` and `data/`.
 
 Press **Sync** in the sidebar. The first run is slow, mostly because album genres, countries and release years come
 from MusicBrainz at about one artist per second. Later syncs only fetch what is new, including a quick singles check
@@ -118,6 +125,7 @@ Syncing, importing and collages also work without the GUI. Without a command, `m
 ```
 python main.py sync [sonarr|radarr|trakt|lastfm|spotify]
 python main.py spotify-login
+python main.py trakt-login
 python main.py collage shows --favs --aspect 2:3 --width 4000
 python main.py collage albums --order hue --direction diagonal
 python main.py import-spotify YourLibrary.json --metadata
@@ -146,6 +154,7 @@ data/
   aliases.json
   ui.json
   spotify_auth.json
+  trakt_auth.json
   crash.log
 ```
 
@@ -162,10 +171,11 @@ data/
 | `aliases.json` | other spellings of a title, mapped to the one in your list |
 | `ui.json` | window preferences, poster size and group colors |
 | `spotify_auth.json` | your Spotify sign-in, only part of an export when you include settings |
+| `trakt_auth.json` | your Trakt sign-in, only part of an export when you include settings |
 | `crash.log` | the traceback of the last crash |
 
-**Settings -> Your data** exports all of it to a single file and imports it back. Your settings (`.env`, API keys included) and Spotify sign-in are left out unless you
-tick **Include settings**, so keep a file made that way private.
+**Settings -> Your data** exports all of it to a single file and imports it back. Your settings (`.env`, API keys included) and Spotify and Trakt sign-ins are left out unless you
+tick **Include settings**, so keep a file made that way private. A Trakt sign-in moved to another computer keeps working on only one of the two, so sign in again on the other.
 
 ## Project layout
 

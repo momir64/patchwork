@@ -25,6 +25,7 @@ DATA_DIR = ROOT / "data"
 OUTPUT_DIR = DATA_DIR / "output"
 ALIASES_PATH = DATA_DIR / "aliases.json"
 SPOTIFY_AUTH_PATH = DATA_DIR / "spotify_auth.json"                  # the Spotify sign-in (a refresh token)
+TRAKT_AUTH_PATH = DATA_DIR / "trakt_auth.json"
 KIND_NAMES = ("shows", "movies", "albums", "images")
 
 

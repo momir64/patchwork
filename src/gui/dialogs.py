@@ -13,7 +13,7 @@ from ..core.library import KINDS, Library, add_alias, title_from_label
 from ..sources import Sync
 from ..core.config import ENV_PATH, KEYS
 from ..sources import test_connection
-from ..sources import spotify_user
+from ..sources import spotify_user, trakt_user
 from ..sources.sync import KINDS, SOURCES, STEPS, Cancelled
 from . import icons, theme
 from .chrome import Modal, notify
@@ -161,7 +161,7 @@ class SyncDialog(Modal):
 SECTIONS = (
     ("Sonarr", "Shows library", "sonarr", ("SONARR_URL", "SONARR_API_KEY", "SONARR_ONLY_DOWNLOADED")),
     ("Radarr", "Movies library", "radarr", ("RADARR_URL", "RADARR_API_KEY", "RADARR_ONLY_DOWNLOADED", "RADARR_ONLY_UNMONITORED")),
-    ("Trakt", "Watch history of a public profile", "trakt", ("TRAKT_CLIENT_ID", "TRAKT_USER", "TRAKT_FAV_MIN_RATING", "TRAKT_SYNC_FAVORITES")),
+    ("Trakt", "Your watch history and ratings", "trakt", ("TRAKT_CLIENT_ID", "TRAKT_USER", "TRAKT_FAV_MIN_RATING", "TRAKT_SYNC_FAVORITES")),
     ("Last.fm", "Your played albums", "lastfm", ("LASTFM_API_KEY", "LASTFM_USER", "LASTFM_SOURCE", "LASTFM_PERIOD", "LASTFM_LIMIT")),
     ("TMDB", "Posters and details for shows and movies", None, ("TMDB_API_KEY",)),
     ("Spotify", "Your own free Spotify app (developer.spotify.com/dashboard): add the redirect address below, paste its Client ID and "
@@ -193,6 +193,7 @@ class SettingsDialog(Modal):
     progress = Signal(int, int)  # the loading line in the sidebar
     busy = Signal(bool)         # an import is running
     data_busy = Signal(bool, str)   # an export / import of your data is running (and what to call it)
+    trakt_code = Signal(str, str)
 
     def __init__(self, cfg, parent=None):
         super().__init__(parent, "Settings", 800, modal=False)
@@ -216,7 +217,7 @@ class SettingsDialog(Modal):
         self.footer("Save", "check", self.save, extra=note)
         self.nav.setCurrentRow(0)
         self.setMinimumSize(620, 440)
-        self.resize(840, 625)
+        self.resize(840, 665)
 
     def add_page(self, title, widget):
         self.nav.addItem(title)
@@ -270,12 +271,12 @@ class SettingsDialog(Modal):
             "Export", "download", "Export...",
             ("Saves your lists, favorites, metadata, groups and name fixes into one file.",
              "Choose .zip to include the poster images, or .json for the data only."),
-            self.export_data, "Include settings", "Adds your settings (.env) and your Spotify sign-in, API keys included, so keep that file private")
+            self.export_data, "Include settings", "Adds your settings (.env) and your Spotify and Trakt sign-ins, API keys included, so keep that file private")
         self.import_settings = block(
             "Import", "folder", "Import...",
             ("Adds the contents of a file made by Export to your library.",
              "Nothing you already have is deleted or replaced."),
-            self.import_data, "Import settings too", "If the file has settings (and a Spotify sign-in), they replace your current ones")
+            self.import_data, "Import settings too", "If the file has settings (and Spotify or Trakt sign-ins), they replace your current ones")
         self.data_msg = label("", "muted", wrap=True)
         v.addWidget(self.data_msg)
         return f
@@ -504,12 +505,79 @@ class SettingsDialog(Modal):
             trow.addWidget(btn)
             trow.addWidget(out, 1)
             v.addLayout(trow)
+        if title == "Trakt":
+            self.trakt_login(v)
         if title == "Spotify":
             self.spotify_login(v)
             self.spotify_account_options(v)
             v.addSpacing(6)
             v.addWidget(self.spotify_page())
         return f
+
+    def trakt_login(self, v):
+        v.addSpacing(14)
+        v.addWidget(label("Sign in", "cardtitle"))
+        v.addWidget(label("Without a sign-in Trakt only gives out the newest 25 entries of each list. Sign in, then enter the code on the page that opens "
+                          "in your browser.", "dim", wrap=True))
+        self.tr_login_btn = button("Sign in with Trakt", "link", "primary")
+        self.tr_logout_btn = button("Sign out", "x")
+        self.tr_account = label("", "muted", wrap=True)
+        self.tr_account.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.tr_login_btn.clicked.connect(self.trakt_sign_in)
+        self.tr_logout_btn.clicked.connect(self.trakt_sign_out)
+        row = QHBoxLayout()
+        row.setSpacing(12)
+        row.addWidget(self.tr_login_btn)
+        row.addWidget(self.tr_logout_btn)
+        row.addWidget(self.tr_account, 1)
+        v.addLayout(row)
+        self.tr_login_cancel = threading.Event()
+        self.tr_signing_in, self.tr_values = False, {}
+        self.trakt_code.connect(self.trakt_show_code)
+        self.finished.connect(lambda _: self.tr_login_cancel.set())
+        self.trakt_account_state()
+
+    def trakt_account_state(self, text=None):
+        who = trakt_user.user_name(self.cfg)
+        self.tr_logout_btn.setVisible(bool(who) and not self.tr_signing_in)
+        self.tr_login_btn.setText("Cancel" if self.tr_signing_in else ("Sign in again" if who else "Sign in with Trakt"))
+        self.tr_account.setText(text if text is not None else (f"Signed in as {who}" if who else "Not signed in"))
+
+    def trakt_show_code(self, code, url):
+        self.trakt_account_state(f"Enter the code {code} at {url}")
+
+    def trakt_sign_in(self):
+        if self.tr_signing_in:
+            self.tr_login_cancel.set()
+            return
+        self.tr_values = self.values()
+        self.cfg.values.update(self.tr_values)
+        if not self.cfg.get("TRAKT_CLIENT_ID"):
+            self.trakt_account_state("Enter the Client ID first.")
+            return
+        self.tr_login_cancel.clear()
+        self.tr_signing_in = True
+        self.trakt_account_state("Asking Trakt for a code...")
+        job = Job(lambda _p: trakt_user.sign_in(self.cfg, self.trakt_code.emit, self.tr_login_cancel))
+        job.done.connect(self.trakt_signed_in)
+        job.failed.connect(self.trakt_sign_in_failed)
+        job.finished.connect(lambda: self.jobs.remove(job))
+        self.jobs.append(job)
+        job.start()
+
+    def trakt_signed_in(self, name):
+        self.tr_signing_in = False
+        self.cfg.save({k: v for k, v in self.tr_values.items() if k.startswith("TRAKT")})
+        self.trakt_account_state(f"Signed in as {name}")
+        self.note.emit(f"Trakt: signed in as {name}")
+
+    def trakt_sign_in_failed(self, msg):
+        self.tr_signing_in = False
+        self.trakt_account_state("Cancelled" if "cancelled" in msg else "Failed: " + msg.split(": ", 1)[-1])
+
+    def trakt_sign_out(self):
+        trakt_user.sign_out()
+        self.trakt_account_state()
 
     # ---- Spotify sign-in (the account is read on every sync; the export-file import below does not need it)
     def spotify_login(self, v):
@@ -669,16 +737,19 @@ class SettingsDialog(Modal):
 
         def done(counts):
             self.imported = True
-            applied, login = counts.pop("settings", 0), counts.pop("spotify_login", 0)
+            applied, login, trakt = counts.pop("settings", 0), counts.pop("spotify_login", 0), counts.pop("trakt_login", 0)
             if applied:
                 self.cfg.reload()
                 self.load_fields()                  # the pages show the new values (closing this window saves what they show)
             if login:
                 spotify_user._access.update(value=None, until=0.0)      # the old access token belongs to the old sign-in
                 self.spotify_account_state()
+            if trakt:
+                self.trakt_account_state()
             text = "Imported: " + ", ".join(f"{k} +{c['added']}" for k, c in counts.items())
             if extra:
-                text += (f", {applied} settings" + (" and the Spotify sign-in" if login else "")) if applied else " (the file has no settings)"
+                signins = " and ".join(name for name, found in (("Spotify", login), ("Trakt", trakt)) if found)
+                text += (f", {applied} settings" + (f" and the {signins} sign-in" + ("s" if login and trakt else "") if signins else "")) if applied else " (the file has no settings)"
             return text
         self.run_data_job("Import", lambda progress: transfer.import_data(path, log=lambda m: None, progress=progress, settings=extra), done)
 

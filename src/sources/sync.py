@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from ..core.library import Library, load_aliases
 from ..core.names import norm_key
-from . import arr, covers, lastfm, musicbrainz, spotify, spotify_api, spotify_user, tmdb
+from . import arr, covers, lastfm, musicbrainz, spotify, spotify_api, spotify_user, tmdb, trakt_user
 from .http import download_image
 from .trakt import Trakt
 
@@ -70,7 +70,7 @@ class Sync:
                 plan.append(("Last.fm", "albums", cfg.lastfm_ready, lambda: lastfm.fetch_albums(cfg, self.log, self.progress)))
             if "spotify" in sources:
                 plan.append(("Spotify", "albums", spotify_user.signed_in(cfg), self._spotify_entries))
-            trakt = Trakt(cfg.get("TRAKT_CLIENT_ID"), cfg.get("TRAKT_USER"))
+            trakt = Trakt(cfg.get("TRAKT_CLIENT_ID"), cfg.get("TRAKT_USER"), lambda: trakt_user.token(cfg))
             for kind in ("shows", "movies"):
                 if f"trakt_{kind}" in sources:
                     plan.append((f"Trakt {kind}", kind, cfg.trakt_ready, lambda k=kind: self._trakt_entries(trakt, k)))
@@ -161,6 +161,8 @@ class Sync:
         return spotify.entries_from(saved, lk, pl, liked, playlists, cfg.integer("SPOTIFY_MIN_SONGS", 3), top=tp, facts=dict(spotify_user.facts))
 
     def _trakt_entries(self, trakt, kind):
+        if not trakt_user.signed_in(self.cfg):
+            self.log(f"[Trakt {kind}] not signed in, so only the newest 25 entries of each list can be read - sign in under Settings")
         entries, self._ratings = trakt.collect(kind, self.progress)
         return entries
 
@@ -404,8 +406,9 @@ def test_connection(which, cfg) -> str:
         if which == "radarr":
             return "OK - Radarr v" + arr.radarr(cfg).version()
         if which == "trakt":
-            Trakt(cfg.get("TRAKT_CLIENT_ID"), cfg.get("TRAKT_USER")).check()
-            return "OK - Trakt profile reachable"
+            Trakt(cfg.get("TRAKT_CLIENT_ID"), cfg.get("TRAKT_USER"), lambda: trakt_user.token(cfg)).check()
+            who = trakt_user.user_name(cfg)
+            return "OK - Trakt profile reachable" + (f", signed in as {who}" if who else ", not signed in yet")
         if which == "lastfm":
             lastfm.check(cfg)
             return "OK - Last.fm user found"
