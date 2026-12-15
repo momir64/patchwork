@@ -26,6 +26,7 @@ OUTPUT_DIR = DATA_DIR / "output"
 ALIASES_PATH = DATA_DIR / "aliases.json"
 SPOTIFY_AUTH_PATH = DATA_DIR / "spotify_auth.json"                  # the Spotify sign-in (a refresh token)
 TRAKT_AUTH_PATH = DATA_DIR / "trakt_auth.json"
+PUNCHPLAY_AUTH_PATH = DATA_DIR / "punchplay_auth.json"
 KIND_NAMES = ("shows", "movies", "albums", "images")
 
 
@@ -46,6 +47,9 @@ KEYS = {
     "TRAKT_USER": ("", "Trakt username (profile must be public)"),
     "TRAKT_SYNC_FAVORITES": ("false", "true = titles you rated highly on Trakt become favorites"),
     "TRAKT_FAV_MIN_RATING": ("9", "Minimum Trakt rating (1-10) that counts as a favorite"),
+    "PUNCHPLAY_CLIENT_ID": ("", "https://punchplay.tv/developers -> your app's Client ID"),
+    "PUNCHPLAY_SYNC_FAVORITES": ("false", "true = titles you rated highly on PunchPlay become favorites"),
+    "PUNCHPLAY_FAV_MIN_RATING": ("9", "Minimum PunchPlay rating (1-10) that counts as a favorite"),
     "LASTFM_API_KEY": ("", "https://www.last.fm/api/account/create"),
     "LASTFM_USER": ("", "Last.fm username"),
     "LASTFM_SOURCE": ("top", "top = your top albums | recent = built from your scrobble history (slower)"),

@@ -4,11 +4,11 @@ from concurrent.futures import ThreadPoolExecutor
 
 from ..core.library import Library, load_aliases
 from ..core.names import norm_key
-from . import arr, covers, lastfm, musicbrainz, spotify, spotify_api, spotify_user, tmdb, trakt_user
+from . import arr, covers, lastfm, musicbrainz, punchplay, spotify, spotify_api, spotify_user, tmdb, trakt_user
 from .http import download_image
 from .trakt import Trakt
 
-SOURCES = ("sonarr", "radarr", "trakt_shows", "trakt_movies", "lastfm", "spotify")
+SOURCES = ("sonarr", "radarr", "trakt_shows", "trakt_movies", "punchplay_shows", "punchplay_movies", "lastfm", "spotify")
 STEPS = ("titles", "posters", "metadata", "singles")
 KINDS = ("shows", "movies", "albums")
 
@@ -74,6 +74,10 @@ class Sync:
             for kind in ("shows", "movies"):
                 if f"trakt_{kind}" in sources:
                     plan.append((f"Trakt {kind}", kind, cfg.trakt_ready, lambda k=kind: self._trakt_entries(trakt, k)))
+            account = punchplay.PunchPlay(cfg)
+            for kind in ("shows", "movies"):
+                if f"punchplay_{kind}" in sources:
+                    plan.append((f"PunchPlay {kind}", kind, punchplay.signed_in(cfg), lambda k=kind: self._punchplay_entries(account, k)))
             if not any(ready for _, _, ready, _ in plan):
                 self.log("No selected source is configured - add its connection details in Settings.")
 
@@ -85,8 +89,8 @@ class Sync:
             try:
                 self._merge(name, kind, fetch())
                 self.progress(1, 1)                       # sources without steps of their own (Sonarr, Radarr) finish at 100%
-                if name.startswith("Trakt"):
-                    self._apply_ratings(kind)
+                if name.startswith(("Trakt", "PunchPlay")):
+                    self._apply_ratings(name.split()[0], kind)
             except Exception as e:  # one broken source must not stop the others
                 self.log(f"[{name}] failed: {e}")
                 self.summary.append(f"{name}: failed")
@@ -166,15 +170,19 @@ class Sync:
         entries, self._ratings = trakt.collect(kind, self.progress)
         return entries
 
-    def _apply_ratings(self, kind):
-        """Titles you rated highly on Trakt become favorites."""
-        lib, min_rating = self.libs[kind], self.cfg.integer("TRAKT_FAV_MIN_RATING", 0)
-        if not (self.cfg.flag("TRAKT_SYNC_FAVORITES") and min_rating):
+    def _punchplay_entries(self, account, kind):
+        entries, self._ratings = account.collect(kind, self.progress)
+        return entries
+
+    def _apply_ratings(self, source, kind):
+        """Titles you rated highly on Trakt or PunchPlay become favorites."""
+        lib, min_rating = self.libs[kind], self.cfg.integer(f"{source.upper()}_FAV_MIN_RATING", 0)
+        if not (self.cfg.flag(f"{source.upper()}_SYNC_FAVORITES") and min_rating):
             return
         new = [t for t, r in self._ratings.items() if r >= min_rating and not lib.is_fav(self.label(t))]
         for t in new:
             lib.set_fav(self.label(t), True)
-        self.log(f"[Trakt {kind}] {len(new)} new favorites (rated >= {min_rating})")
+        self.log(f"[{source} {kind}] {len(new)} new favorites (rated >= {min_rating})")
 
     # ------------------------------------------------------------ posters
     def _pool(self, jobs, work, workers=8):
@@ -409,6 +417,9 @@ def test_connection(which, cfg) -> str:
             Trakt(cfg.get("TRAKT_CLIENT_ID"), cfg.get("TRAKT_USER"), lambda: trakt_user.token(cfg)).check()
             who = trakt_user.user_name(cfg)
             return "OK - Trakt profile reachable" + (f", signed in as {who}" if who else ", not signed in yet")
+        if which == "punchplay":
+            punchplay.PunchPlay(cfg).get("/me")
+            return f"OK - PunchPlay, signed in as {punchplay.user_name(cfg)}"
         if which == "lastfm":
             lastfm.check(cfg)
             return "OK - Last.fm user found"

@@ -13,7 +13,7 @@ It is written in Python with PySide6 (Qt) and also ships with a command-line int
 
 ## Features
 
-- **Syncing.** Sonarr and Radarr for what you own, Trakt for what you have watched and rated, Last.fm and Spotify (your
+- **Syncing.** Sonarr and Radarr for what you own, Trakt or PunchPlay for what you have watched and rated, Last.fm and Spotify (your
   account, or a data export) for what you listen to. Posters and details come from those sources, with TMDB,
   MusicBrainz, Deezer and iTunes as fallbacks.
 - **Your own images.** An *Images* library for any pictures you drop in, with favorites, groups, hiding and color
@@ -55,6 +55,7 @@ connection* button. The same values can be placed in a `.env` file (see `.env.ex
 | --- | --- |
 | Sonarr / Radarr | address and API key |
 | Trakt | a Client ID from your own Trakt app, your username, and a sign-in (see below) |
+| PunchPlay | optional; a Client ID from your own PunchPlay app, and a sign-in (see below) |
 | Last.fm | an API key and your username |
 | TMDB | an API key, used for missing posters and details |
 | Spotify account | your own free Spotify app (see below), for syncing saved albums and top songs and for release years and covers |
@@ -67,13 +68,18 @@ To set up Trakt:
 
 Without the sign-in Trakt only gives out the newest 25 entries of each list.
 
+To set up PunchPlay:
+
+1. Create a public app on [PunchPlay's developer page](https://punchplay.tv/developers) and allow the scopes `profile:read`, `history:read`, `ratings:read` and `collection:read`.
+2. Paste its Client ID on the **PunchPlay** page in the app Settings, press *Sign in* and approve it on the page that opens.
+
 To set up the Spotify account:
 
 1. Create a free app in the [Spotify developer dashboard](https://developer.spotify.com/dashboard) and add the redirect URI from the settings.
 2. Paste its Client ID and secret on the **Spotify** page in the app Settings and press *Sign in*.
 3. Choose what to import. Top songs are on by default.
 
-API keys and the Spotify and Trakt sign-ins are stored in plain text in `.env` and `data/`.
+API keys and the account sign-ins are stored in plain text in `.env` and `data/`.
 
 Press **Sync** in the sidebar. The first run is slow, mostly because album genres, countries and release years come
 from MusicBrainz at about one artist per second. Later syncs only fetch what is new, including a quick singles check
@@ -123,9 +129,10 @@ stick. When packaged, use `patchwork-cli.exe` in place of `python main.py` in th
 Syncing, importing and collages also work without the GUI. Without a command, `main.py` opens the app.
 
 ```
-python main.py sync [sonarr|radarr|trakt|lastfm|spotify]
+python main.py sync [sonarr|radarr|trakt|punchplay|lastfm|spotify]
 python main.py spotify-login
 python main.py trakt-login
+python main.py punchplay-login
 python main.py collage shows --favs --aspect 2:3 --width 4000
 python main.py collage albums --order hue --direction diagonal
 python main.py import-spotify YourLibrary.json --metadata
@@ -155,6 +162,7 @@ data/
   ui.json
   spotify_auth.json
   trakt_auth.json
+  punchplay_auth.json
   crash.log
 ```
 
@@ -172,10 +180,11 @@ data/
 | `ui.json` | window preferences, poster size and group colors |
 | `spotify_auth.json` | your Spotify sign-in, only part of an export when you include settings |
 | `trakt_auth.json` | your Trakt sign-in, only part of an export when you include settings |
+| `punchplay_auth.json` | your PunchPlay sign-in, only part of an export when you include settings |
 | `crash.log` | the traceback of the last crash |
 
-**Settings -> Your data** exports all of it to a single file and imports it back. Your settings (`.env`, API keys included) and Spotify and Trakt sign-ins are left out unless you
-tick **Include settings**, so keep a file made that way private. A Trakt sign-in moved to another computer keeps working on only one of the two, so sign in again on the other.
+**Settings -> Your data** exports all of it to a single file and imports it back. Your settings (`.env`, API keys included) and account sign-ins are left out unless you
+tick **Include settings**, so keep a file made that way private. A Trakt or PunchPlay sign-in moved to another computer keeps working on only one of the two, so sign in again on the other.
 
 ## Project layout
 

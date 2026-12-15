@@ -13,7 +13,7 @@ from ..core.library import KINDS, Library, add_alias, title_from_label
 from ..sources import Sync
 from ..core.config import ENV_PATH, KEYS
 from ..sources import test_connection
-from ..sources import spotify_user, trakt_user
+from ..sources import punchplay, spotify_user, trakt_user
 from ..sources.sync import KINDS, SOURCES, STEPS, Cancelled
 from . import icons, theme
 from .chrome import Modal, notify
@@ -67,6 +67,8 @@ SOURCE_INFO = {  # key -> (title, description, config check)
     "radarr": ("Radarr", "Movies from your Radarr library", lambda c: c.radarr_ready),
     "trakt_shows": ("Trakt - shows", "Watch history, collection, ratings", lambda c: c.trakt_ready),
     "trakt_movies": ("Trakt - movies", "Watch history, collection, ratings", lambda c: c.trakt_ready),
+    "punchplay_shows": ("PunchPlay - shows", "Watch history, collection, ratings", lambda c: punchplay.signed_in(c)),
+    "punchplay_movies": ("PunchPlay - movies", "Watch history, collection, ratings", lambda c: punchplay.signed_in(c)),
     "lastfm": ("Last.fm", "Your top albums", lambda c: c.lastfm_ready),
     "spotify": ("Spotify", "Saved albums, liked songs, playlists", lambda c: spotify_user.signed_in(c)),
 }
@@ -77,7 +79,7 @@ STEP_INFO = {
     "singles": ("Check new albums for singles", "Only artists with new albums; hides nothing"),
 }
 KIND_NAMES = {"shows": "Shows", "movies": "Movies", "albums": "Albums"}
-DEFAULT_SYNC = {"sources": list(SOURCES), "steps": list(STEPS), "kinds": list(KINDS), "force_meta": False, "v": 2}
+DEFAULT_SYNC = {"sources": list(SOURCES), "steps": list(STEPS), "kinds": list(KINDS), "force_meta": False, "v": 3}
 
 
 def sync_choice(saved) -> dict:
@@ -86,6 +88,9 @@ def sync_choice(saved) -> dict:
     if c.get("v", 1) < 2:
         c["steps"] = list(c.get("steps", [])) + [s for s in ("singles",) if s not in c.get("steps", [])]
         c["v"] = 2
+    if c.get("v", 1) < 3:
+        c["sources"] = list(c.get("sources", [])) + [s for s in ("punchplay_shows", "punchplay_movies") if s not in c.get("sources", [])]
+        c["v"] = 3
     return c
 
 
@@ -153,36 +158,115 @@ class SyncDialog(Modal):
             "steps": [k for k, b in self.boxes["steps"].items() if b.isChecked()],
             "kinds": [k for k, b in self.boxes["kinds"].items() if b.isChecked()],
             "force_meta": self.force.isChecked(),
-            "v": 2,
+            "v": 3,
         }
 
 
 # ====================================================================== settings
+class DeviceLogin(QWidget):
+    code = Signal(str, str)
+
+    def __init__(self, dialog, title, account, hint):
+        super().__init__()
+        self.dialog, self.title, self.account = dialog, title, account
+        self.signing_in, self.values, self.cancel = False, {}, threading.Event()
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 14, 0, 0)
+        v.setSpacing(10)
+        v.addWidget(label("Sign in", "cardtitle"))
+        v.addWidget(label(hint, "dim", wrap=True))
+        self.login_btn = button(f"Sign in with {title}", "link", "primary")
+        self.logout_btn = button("Sign out", "x")
+        self.status = label("", "muted", wrap=True)
+        self.status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.login_btn.clicked.connect(self.sign_in)
+        self.logout_btn.clicked.connect(self.sign_out)
+        row = QHBoxLayout()
+        row.setSpacing(12)
+        row.addWidget(self.login_btn)
+        row.addWidget(self.logout_btn)
+        row.addWidget(self.status, 1)
+        v.addLayout(row)
+        self.code.connect(self.show_code)
+        dialog.finished.connect(lambda _: self.cancel.set())
+        self.refresh()
+
+    def refresh(self, text=None):
+        who = self.account.user_name(self.dialog.cfg)
+        self.logout_btn.setVisible(bool(who) and not self.signing_in)
+        self.login_btn.setText("Cancel" if self.signing_in else ("Sign in again" if who else f"Sign in with {self.title}"))
+        self.status.setText(text if text is not None else (f"Signed in as {who}" if who else "Not signed in"))
+
+    def show_code(self, code, url):
+        self.refresh(f"Enter the code {code} at {url}")
+
+    def sign_in(self):
+        if self.signing_in:
+            self.cancel.set()
+            return
+        cfg, key = self.dialog.cfg, f"{self.title.upper()}_CLIENT_ID"
+        self.values = self.dialog.values()
+        cfg.values.update(self.values)
+        if not cfg.get(key):
+            self.refresh("Enter the Client ID first.")
+            return
+        self.cancel.clear()
+        self.signing_in = True
+        self.refresh(f"Asking {self.title} for a code...")
+        job = Job(lambda _p: self.account.sign_in(cfg, self.code.emit, self.cancel))
+        job.done.connect(self.signed_in)
+        job.failed.connect(self.failed)
+        jobs = self.dialog.jobs
+        job.finished.connect(lambda: jobs.remove(job))
+        jobs.append(job)
+        job.start()
+
+    def signed_in(self, name):
+        self.signing_in = False
+        self.dialog.cfg.save({k: v for k, v in self.values.items() if k.startswith(self.title.upper())})
+        self.refresh(f"Signed in as {name}")
+        self.dialog.note.emit(f"{self.title}: signed in as {name}")
+
+    def failed(self, msg):
+        self.signing_in = False
+        self.refresh("Cancelled" if "cancelled" in msg else "Failed: " + msg.split(": ", 1)[-1])
+
+    def sign_out(self):
+        self.account.sign_out()
+        self.refresh()
+
+
 SECTIONS = (
     ("Sonarr", "Shows library", "sonarr", ("SONARR_URL", "SONARR_API_KEY", "SONARR_ONLY_DOWNLOADED")),
     ("Radarr", "Movies library", "radarr", ("RADARR_URL", "RADARR_API_KEY", "RADARR_ONLY_DOWNLOADED", "RADARR_ONLY_UNMONITORED")),
     ("Trakt", "Your watch history and ratings", "trakt", ("TRAKT_CLIENT_ID", "TRAKT_USER", "TRAKT_FAV_MIN_RATING", "TRAKT_SYNC_FAVORITES")),
+    ("PunchPlay", "Your watch history and ratings", "punchplay", ("PUNCHPLAY_CLIENT_ID", "PUNCHPLAY_FAV_MIN_RATING", "PUNCHPLAY_SYNC_FAVORITES")),
     ("Last.fm", "Your played albums", "lastfm", ("LASTFM_API_KEY", "LASTFM_USER", "LASTFM_SOURCE", "LASTFM_PERIOD", "LASTFM_LIMIT")),
     ("TMDB", "Posters and details for shows and movies", None, ("TMDB_API_KEY",)),
     ("Spotify", "Your own free Spotify app (developer.spotify.com/dashboard): add the redirect address below, paste its Client ID and "
      "secret, then sign in. The secret is only used for release years and covers.",
      "spotify", ("SPOTIFY_CLIENT_ID", "SPOTIFY_CLIENT_SECRET")),
 )
+LOGINS = {"Trakt": (trakt_user, "Without a sign-in Trakt only gives out the newest 25 entries of each list. Sign in, then enter the code on the page "
+                                "that opens in your browser."),
+          "PunchPlay": (punchplay, "Sync needs a sign-in. Press the button, then approve Patchwork on the page that opens in your browser.")}
 CHECKS = {"SONARR_ONLY_DOWNLOADED": "Skip shows without files", "RADARR_ONLY_DOWNLOADED": "Skip movies without files",
           "RADARR_ONLY_UNMONITORED": "Add movies only after they are unmonitored",
-          "TRAKT_SYNC_FAVORITES": "Let Trakt sync change my favorites"}
+          "TRAKT_SYNC_FAVORITES": "Let Trakt sync change my favorites", "PUNCHPLAY_SYNC_FAVORITES": "Let PunchPlay sync change my favorites"}
 SOURCES_LF = (("Top albums", "top"), ("Listening history", "recent"))
 PERIODS = (("All time", "overall"), ("Last 7 days", "7day"), ("Last month", "1month"), ("Last 3 months", "3month"),
            ("Last 6 months", "6month"), ("Last 12 months", "12month"))
 HINTS = {"LASTFM_LIMIT": "",
-         "TRAKT_SYNC_FAVORITES": "Off by default. When on, Trakt items rated at or above the value above become favorites on sync."}
+         "TRAKT_SYNC_FAVORITES": "Off by default. When on, Trakt items rated at or above the value above become favorites on sync.",
+         "PUNCHPLAY_SYNC_FAVORITES": "Off by default. When on, PunchPlay items rated at or above the value above become favorites on sync."}
 LIMIT_HINTS = {"top": "The most played of your top albums for the period. 0 imports all.",
                "recent": "Plays in your listening history are counted per album over the period; the most played are kept. 0 imports all."}
 NICE = {"SONARR_URL": "Address", "SONARR_API_KEY": "API key", "SONARR_ONLY_DOWNLOADED": "Only downloaded", "RADARR_ONLY_DOWNLOADED": "Only downloaded", "RADARR_ONLY_UNMONITORED": "Only unmonitored", "LASTFM_SOURCE": "Albums from",
         "RADARR_URL": "Address", "RADARR_API_KEY": "API key", "TRAKT_CLIENT_ID": "Client ID", "TRAKT_USER": "Username",
         "TRAKT_SYNC_FAVORITES": "Trakt sync", "TRAKT_FAV_MIN_RATING": "Favorite if rated ≥", "LASTFM_API_KEY": "API key",
         "LASTFM_USER": "Username", "LASTFM_PERIOD": "Period", "LASTFM_LIMIT": "Albums to import", "TMDB_API_KEY": "API key",
-        "SPOTIFY_CLIENT_ID": "Client ID", "SPOTIFY_CLIENT_SECRET": "Client secret"}
+        "SPOTIFY_CLIENT_ID": "Client ID", "SPOTIFY_CLIENT_SECRET": "Client secret",
+        "PUNCHPLAY_CLIENT_ID": "Client ID", "PUNCHPLAY_SYNC_FAVORITES": "PunchPlay sync", "PUNCHPLAY_FAV_MIN_RATING": "Favorite if rated ≥"}
 
 
 class SettingsDialog(Modal):
@@ -193,11 +277,10 @@ class SettingsDialog(Modal):
     progress = Signal(int, int)  # the loading line in the sidebar
     busy = Signal(bool)         # an import is running
     data_busy = Signal(bool, str)   # an export / import of your data is running (and what to call it)
-    trakt_code = Signal(str, str)
 
     def __init__(self, cfg, parent=None):
         super().__init__(parent, "Settings", 800, modal=False)
-        self.cfg, self.fields, self.jobs, self.imported = cfg, {}, [], False
+        self.cfg, self.fields, self.jobs, self.imported, self.logins = cfg, {}, [], False, {}
         self.nav, self.stack = QListWidget(), QStackedWidget()
         self.nav.setObjectName("settingsnav")
         self.nav.setFixedWidth(160)
@@ -271,12 +354,12 @@ class SettingsDialog(Modal):
             "Export", "download", "Export...",
             ("Saves your lists, favorites, metadata, groups and name fixes into one file.",
              "Choose .zip to include the poster images, or .json for the data only."),
-            self.export_data, "Include settings", "Adds your settings (.env) and your Spotify and Trakt sign-ins, API keys included, so keep that file private")
+            self.export_data, "Include settings", "Adds your settings (.env) and your account sign-ins, API keys included, so keep that file private")
         self.import_settings = block(
             "Import", "folder", "Import...",
             ("Adds the contents of a file made by Export to your library.",
              "Nothing you already have is deleted or replaced."),
-            self.import_data, "Import settings too", "If the file has settings (and Spotify or Trakt sign-ins), they replace your current ones")
+            self.import_data, "Import settings too", "If the file has settings (and account sign-ins), they replace your current ones")
         self.data_msg = label("", "muted", wrap=True)
         v.addWidget(self.data_msg)
         return f
@@ -468,7 +551,7 @@ class SettingsDialog(Modal):
             lab = QLabel(NICE[k])
             lab.setObjectName("muted")
             lab.setMinimumWidth(140)
-            if k == "TRAKT_FAV_MIN_RATING":
+            if k.endswith("_FAV_MIN_RATING"):
                 form.addRow(label("Favorites", "cardtitle"))
             if k in HINTS:
                 box = QWidget()
@@ -490,8 +573,10 @@ class SettingsDialog(Modal):
             src = self.fields["LASTFM_SOURCE"]
             src.currentIndexChanged.connect(lambda *_: self.limit_hint.setText(LIMIT_HINTS[src.currentData()]))
             self.limit_hint.setText(LIMIT_HINTS[src.currentData()])
-        if "TRAKT_SYNC_FAVORITES" in keys:
-            rating, flag = self.fields["TRAKT_FAV_MIN_RATING"], self.fields["TRAKT_SYNC_FAVORITES"]
+        for prefix in ("TRAKT", "PUNCHPLAY"):
+            if f"{prefix}_SYNC_FAVORITES" not in keys:
+                continue
+            rating, flag = self.fields[f"{prefix}_FAV_MIN_RATING"], self.fields[f"{prefix}_SYNC_FAVORITES"]
             rating.setEnabled(flag.isChecked())
             flag.toggled.connect(rating.setEnabled)
         if test:
@@ -505,79 +590,15 @@ class SettingsDialog(Modal):
             trow.addWidget(btn)
             trow.addWidget(out, 1)
             v.addLayout(trow)
-        if title == "Trakt":
-            self.trakt_login(v)
+        if title in LOGINS:
+            self.logins[title] = DeviceLogin(self, title, *LOGINS[title])
+            v.addWidget(self.logins[title])
         if title == "Spotify":
             self.spotify_login(v)
             self.spotify_account_options(v)
             v.addSpacing(6)
             v.addWidget(self.spotify_page())
         return f
-
-    def trakt_login(self, v):
-        v.addSpacing(14)
-        v.addWidget(label("Sign in", "cardtitle"))
-        v.addWidget(label("Without a sign-in Trakt only gives out the newest 25 entries of each list. Sign in, then enter the code on the page that opens "
-                          "in your browser.", "dim", wrap=True))
-        self.tr_login_btn = button("Sign in with Trakt", "link", "primary")
-        self.tr_logout_btn = button("Sign out", "x")
-        self.tr_account = label("", "muted", wrap=True)
-        self.tr_account.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.tr_login_btn.clicked.connect(self.trakt_sign_in)
-        self.tr_logout_btn.clicked.connect(self.trakt_sign_out)
-        row = QHBoxLayout()
-        row.setSpacing(12)
-        row.addWidget(self.tr_login_btn)
-        row.addWidget(self.tr_logout_btn)
-        row.addWidget(self.tr_account, 1)
-        v.addLayout(row)
-        self.tr_login_cancel = threading.Event()
-        self.tr_signing_in, self.tr_values = False, {}
-        self.trakt_code.connect(self.trakt_show_code)
-        self.finished.connect(lambda _: self.tr_login_cancel.set())
-        self.trakt_account_state()
-
-    def trakt_account_state(self, text=None):
-        who = trakt_user.user_name(self.cfg)
-        self.tr_logout_btn.setVisible(bool(who) and not self.tr_signing_in)
-        self.tr_login_btn.setText("Cancel" if self.tr_signing_in else ("Sign in again" if who else "Sign in with Trakt"))
-        self.tr_account.setText(text if text is not None else (f"Signed in as {who}" if who else "Not signed in"))
-
-    def trakt_show_code(self, code, url):
-        self.trakt_account_state(f"Enter the code {code} at {url}")
-
-    def trakt_sign_in(self):
-        if self.tr_signing_in:
-            self.tr_login_cancel.set()
-            return
-        self.tr_values = self.values()
-        self.cfg.values.update(self.tr_values)
-        if not self.cfg.get("TRAKT_CLIENT_ID"):
-            self.trakt_account_state("Enter the Client ID first.")
-            return
-        self.tr_login_cancel.clear()
-        self.tr_signing_in = True
-        self.trakt_account_state("Asking Trakt for a code...")
-        job = Job(lambda _p: trakt_user.sign_in(self.cfg, self.trakt_code.emit, self.tr_login_cancel))
-        job.done.connect(self.trakt_signed_in)
-        job.failed.connect(self.trakt_sign_in_failed)
-        job.finished.connect(lambda: self.jobs.remove(job))
-        self.jobs.append(job)
-        job.start()
-
-    def trakt_signed_in(self, name):
-        self.tr_signing_in = False
-        self.cfg.save({k: v for k, v in self.tr_values.items() if k.startswith("TRAKT")})
-        self.trakt_account_state(f"Signed in as {name}")
-        self.note.emit(f"Trakt: signed in as {name}")
-
-    def trakt_sign_in_failed(self, msg):
-        self.tr_signing_in = False
-        self.trakt_account_state("Cancelled" if "cancelled" in msg else "Failed: " + msg.split(": ", 1)[-1])
-
-    def trakt_sign_out(self):
-        trakt_user.sign_out()
-        self.trakt_account_state()
 
     # ---- Spotify sign-in (the account is read on every sync; the export-file import below does not need it)
     def spotify_login(self, v):
@@ -737,19 +758,20 @@ class SettingsDialog(Modal):
 
         def done(counts):
             self.imported = True
-            applied, login, trakt = counts.pop("settings", 0), counts.pop("spotify_login", 0), counts.pop("trakt_login", 0)
+            applied = counts.pop("settings", 0)
+            found = [name for name in ("Spotify", "Trakt", "PunchPlay") if counts.pop(f"{name.lower()}_login", 0)]
             if applied:
                 self.cfg.reload()
                 self.load_fields()                  # the pages show the new values (closing this window saves what they show)
-            if login:
+            if "Spotify" in found:
                 spotify_user._access.update(value=None, until=0.0)      # the old access token belongs to the old sign-in
                 self.spotify_account_state()
-            if trakt:
-                self.trakt_account_state()
+            for widget in self.logins.values():
+                widget.refresh()
             text = "Imported: " + ", ".join(f"{k} +{c['added']}" for k, c in counts.items())
             if extra:
-                signins = " and ".join(name for name, found in (("Spotify", login), ("Trakt", trakt)) if found)
-                text += (f", {applied} settings" + (f" and the {signins} sign-in" + ("s" if login and trakt else "") if signins else "")) if applied else " (the file has no settings)"
+                signins = (f" and the {', '.join(found)} sign-in" + ("s" if len(found) > 1 else "")) if found else ""
+                text += f", {applied} settings{signins}" if applied else " (the file has no settings)"
             return text
         self.run_data_job("Import", lambda progress: transfer.import_data(path, log=lambda m: None, progress=progress, settings=extra), done)
 

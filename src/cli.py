@@ -11,8 +11,8 @@ from .core.library import KINDS, Library
 def build_parser():
     p = argparse.ArgumentParser(prog="patchwork", description="Collages of the media you consumed.")
     sub = p.add_subparsers(dest="cmd")
-    s = sub.add_parser("sync", help="update lists/posters from Sonarr, Radarr, Trakt, Last.fm")
-    s.add_argument("sources", nargs="*", choices=["sonarr", "radarr", "trakt", "lastfm", "spotify"], help="default: all configured")
+    s = sub.add_parser("sync", help="update lists/posters from Sonarr, Radarr, Trakt, PunchPlay, Last.fm")
+    s.add_argument("sources", nargs="*", choices=["sonarr", "radarr", "trakt", "punchplay", "lastfm", "spotify"], help="default: all configured")
     s.add_argument("--only", nargs="+", choices=["titles", "posters", "metadata", "singles"], help="run just these steps")
     s.add_argument("--kinds", nargs="+", choices=list(KINDS), help="limit posters/metadata to these media types")
     s.add_argument("--refresh-metadata", action="store_true", help="re-fetch metadata even where it exists")
@@ -51,6 +51,7 @@ def build_parser():
     sp.add_argument("--metadata", action="store_true", help="also fetch genres / country (about 1 artist per second)")
     sub.add_parser("spotify-login", help="sign in to Spotify in the browser, so that sync can read your account")
     sub.add_parser("trakt-login", help="sign in to Trakt, so that sync can read your whole history")
+    sub.add_parser("punchplay-login", help="sign in to PunchPlay, so that sync can read your account")
     i = sub.add_parser("import-legacy", help="import the old series_collage folder")
     i.add_argument("path", type=Path)
     return p
@@ -71,8 +72,8 @@ def run(argv):
         from .sources.sync import STEPS
         cfg = Config()
         libs = {k: Library(k) for k in KINDS}
-        names = a.sources or ["sonarr", "radarr", "trakt", "lastfm", "spotify"]
-        sources = [x for n in names for x in (("trakt_shows", "trakt_movies") if n == "trakt" else (n,))]
+        names = a.sources or ["sonarr", "radarr", "trakt", "punchplay", "lastfm", "spotify"]
+        sources = [x for n in names for x in ((f"{n}_shows", f"{n}_movies") if n in ("trakt", "punchplay") else (n,))]
         res = Sync(cfg, libs, log=print).run(sources, tuple(a.only or STEPS), tuple(a.kinds or KINDS), a.refresh_metadata)
         print("Done:", ", ".join(res) or "nothing to do")
     elif a.cmd == "list":
@@ -113,6 +114,9 @@ def run(argv):
     elif a.cmd == "trakt-login":
         from .sources import trakt_user
         print("Signed in as", trakt_user.sign_in(Config(), lambda code, url: print(f"Enter the code {code} at {url}", flush=True)))
+    elif a.cmd == "punchplay-login":
+        from .sources import punchplay
+        print("Signed in as", punchplay.sign_in(Config(), lambda code, url: print(f"Enter the code {code} at {url}", flush=True)))
     elif a.cmd == "import-legacy":
         from .importer import import_legacy
         import_legacy(a.path)
