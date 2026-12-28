@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 from .collage import render
+from .core import jsonstore, library, lock
 from .core.config import Config
 from .core.library import KINDS, Library
 
@@ -67,6 +68,18 @@ def collect(kinds, favs):
 
 def run(argv):
     a = build_parser().parse_args(argv)
+    try:
+        if a.cmd in ("sync", "import", "import-spotify", "import-legacy"):
+            lock.acquire()                                    # these change the data: not while Patchwork is open
+        _run(a)
+    except (lock.Busy, jsonstore.DataError) as e:
+        sys.exit(str(e))
+    finally:
+        for line in library.notices + jsonstore.warnings:
+            print(line, file=sys.stderr)
+
+
+def _run(a):
     if a.cmd == "sync":
         from .sources import Sync
         from .sources.sync import STEPS

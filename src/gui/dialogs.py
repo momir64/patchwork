@@ -1161,6 +1161,11 @@ class DuplicatesDialog(Modal):
 
     def merge(self):
         """The picked title is shown, the rest of its set is hidden. Nothing is deleted or renamed."""
+        with self.lib.batch():
+            self._merge()
+        self.accept()
+
+    def _merge(self):
         lib, kind = self.lib, self.kind
         rec = editions.load_dup_hidden(kind)
         for grp, g in zip(self.choices, self.sets):
@@ -1191,7 +1196,6 @@ class DuplicatesDialog(Modal):
                 lib.set_fav(chosen, True)
         editions.save_dup_hidden(kind, rec)
         lib.save()
-        self.accept()
 
 
 class SingleOfDialog(Modal):
@@ -1514,6 +1518,11 @@ class SinglesDialog(Modal):
         self.status.setText(f"{hide} hidden   ·   {len(self.tiles) - hide} kept")
 
     def apply(self):
+        with self.lib.batch():
+            self._apply()
+        self.accept()
+
+    def _apply(self):
         lib = self.lib
         hide = [t.item for t in self.tiles if t.hidden and not self.edit]
         for it in hide:
@@ -1525,7 +1534,6 @@ class SinglesDialog(Modal):
         if keep:
             singles.release(lib, keep)
             self.changed += len(keep)
-        self.accept()
 
 
 class MetadataDialog(Modal):

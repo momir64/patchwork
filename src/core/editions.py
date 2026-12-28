@@ -4,9 +4,9 @@ import re
 from collections import defaultdict
 from functools import lru_cache
 
-from .config import kind_dir
-from .jsonstore import read_json, write_json
-from .names import fold, norm_key
+from .library import Library
+from .names import fold, norm_key, symbols_of
+from .records import copy_decisions, set_id
 
 WORDS = (r"deluxe|remaster(?:ed)?|edition|expanded|anniversary|version|bonus|special|explicit|clean|reissue|re-issue|"
          r"collector'?s?|super|legacy|mono|stereo|original|digital|extended|platinum|limited|tour|ultimate|complete")
@@ -45,7 +45,9 @@ def base_key(label: str) -> str:
     words = t.split()
     if len(words) > 1:                                  # 'one' / 'ii' as the last word of the title: a plain number
         words[-1] = str(_ROMAN.get(words[-1]) or _NUMBER_WORDS.get(words[-1]) or words[-1])
-    return " ".join(words)
+    title = strip_tags(label).split(" - ", 1)[-1]
+    alone = symbols_of(title) or ("".join(title.split()) if not any(c.isalnum() for c in title) else "")
+    return " ".join(words + ([alone] if alone else []))
 
 
 _TAG = re.compile(r"\s*\((\d{4}|[A-Z]{2,3})\)\s*$")
@@ -62,32 +64,12 @@ def video_key(label: str) -> str:
     return norm_key(_ARTICLE.sub("", split_tag(label)[0]))
 
 
-def set_id(group) -> str:
-    return "|".join(sorted(norm_key(l) for l in group))
-
-
-def _dup_file(kind):
-    return kind_dir(kind) / "duplicates.json"
-
-
-_STATE = {}                                         # kind -> (file mtime, state): the file is only re-read when it changed
-
-
 def _dup_state(kind) -> dict:
-    f = _dup_file(kind)
-    try:
-        mt = f.stat().st_mtime_ns
-    except OSError:
-        mt = None
-    hit = _STATE.get(kind)
-    if hit and hit[0] == mt:
-        d = hit[1]
-    else:
-        d = read_json(f, {})
-        _STATE[kind] = (mt, d)
-    return {"separate": list(d.get("separate", [])), "hidden": list(d.get("hidden", [])), "manual": list(d.get("manual", [])),
-            "apart": list(d.get("apart", [])), "singles": {k: list(v) for k, v in d.get("singles", {}).items()},
-            "single_hidden": list(d.get("single_hidden", [])), "not_single": list(d.get("not_single", []))}
+    return copy_decisions(Library.open(kind).decisions)
+
+
+def _write_state(kind, d):
+    Library.open(kind).set_decisions(d)
 
 
 def separate_ids(kind: str) -> set:
@@ -98,7 +80,7 @@ def separate_ids(kind: str) -> set:
 def mark_separate(kind: str, group):
     d = _dup_state(kind)
     d["separate"] = sorted(set(d["separate"]) | {set_id(group)})
-    write_json(_dup_file(kind), d)
+    _write_state(kind, d)
 
 
 ID_KEYS = {"shows": ("tmdb", "tvdb", "imdb", "trakt"), "movies": ("tmdb", "imdb", "trakt"), "albums": ("mbid",)}
@@ -132,7 +114,7 @@ def mark_duplicates(kind: str, labels):
     d = _dup_state(kind)
     d["manual"] = d["manual"] + [sorted(set(labels))]
     d["separate"] = [i for i in d["separate"] if i != set_id(labels)]            # an earlier 'not duplicates' no longer applies
-    write_json(_dup_file(kind), d)
+    _write_state(kind, d)
 
 
 def mark_apart(kind: str, group, apart):
@@ -140,7 +122,7 @@ def mark_apart(kind: str, group, apart):
     d = _dup_state(kind)
     sid = set_id(group)
     d["apart"] = [r for r in d["apart"] if r["set"] != sid] + [{"set": sid, "apart": sorted(apart)}]
-    write_json(_dup_file(kind), d)
+    _write_state(kind, d)
 
 
 def groups(labels, kind="albums", lib=None) -> list:
@@ -205,7 +187,7 @@ def load_dup_hidden(kind) -> set:
 def save_dup_hidden(kind, labels):
     d = _dup_state(kind)
     d["hidden"] = sorted(labels)
-    write_json(_dup_file(kind), d)
+    _write_state(kind, d)
 
 
 def export_state(kind) -> dict:
@@ -230,7 +212,7 @@ def merge_state(kind, data, lib):
             d["singles"][s] = sorted(mine | {a for a in albums if lib.has(a)}) or sorted(albums)
     d["single_hidden"] = sorted(set(d["single_hidden"]) | {l for l in data.get("single_hidden", []) if lib.has(l)})
     d["not_single"] = sorted(set(d["not_single"]) | {l for l in data.get("not_single", []) if lib.has(l)})
-    write_json(_dup_file(kind), d)
+    _write_state(kind, d)
 
 
 def sweep(lib) -> bool:

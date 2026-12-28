@@ -1,17 +1,13 @@
 """Application state shared by all pages (libraries, groups, collage picks, thumbnails, UI preferences)."""
-import json
 from collections import Counter
 
 from PySide6.QtCore import QObject, Signal
 
-from ..core.config import DATA_DIR, Config
+from ..core.config import Config
 from ..core.groups import Groups
-from ..core import editions
+from ..core import editions, prefs
 from ..core.library import LIBRARIES, Library, migrate_names
 from .common import ThumbLoader
-
-PREFS_PATH = DATA_DIR / "ui.json"
-
 
 class AppState(QObject):
     changed = Signal()              # lists / favorites / posters changed
@@ -31,10 +27,7 @@ class AppState(QObject):
         self.thumbs = ThumbLoader()
         self.picks = []             # [(kind, label)] handed to the collage page from a library / group view
         self.picks_desc = ""
-        try:
-            self.prefs = json.loads(PREFS_PATH.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            self.prefs = {}
+        self.prefs = prefs.load()
 
     # ---- preferences (data/ui.json)
     def pref(self, key, default=None):
@@ -43,7 +36,7 @@ class AppState(QObject):
     def set_pref(self, key, value):
         if self.prefs.get(key) != value:
             self.prefs[key] = value
-            PREFS_PATH.write_text(json.dumps(self.prefs, indent=1), encoding="utf-8")
+            prefs.set_value(key, value)
 
     # ---- group colors (data/ui.json: {"kind|name": "#rrggbb"}); unset groups get a stable default
     def group_color(self, kind, name):
@@ -77,6 +70,7 @@ class AppState(QObject):
             self.set_group_color(kind, new, color)
 
     def reload(self):
+        self.prefs = prefs.load()
         for lib in self.libs.values():
             lib.load()
         migrate_names(self.libs)

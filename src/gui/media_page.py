@@ -1161,9 +1161,10 @@ class MediaPage(QWidget):
         d = SingleOfDialog(lib, labels, cands, name, self, preset=cands if len(cands) == 1 else ())
         if not d.exec() or not d.chosen:
             return
-        for l in labels:
-            singles.mark_single(lib, l, d.chosen)
-        hidden, kept = singles.hide(lib, labels)
+        with lib.batch():
+            for l in labels:
+                singles.mark_single(lib, l, d.chosen)
+            hidden, kept = singles.hide(lib, labels)
         self.sel.clear()
         self.model.touch_all()
         self.update_bar()
@@ -1274,10 +1275,11 @@ class MediaPage(QWidget):
         gone = "from Patchwork. Your original files are not touched." if self.images else "and their posters."
         if not confirm(self, f"Remove {what}", f"Remove {len(labels)} {what}?\nThis deletes them {gone} Hide them instead to keep them out of sight.", "Remove", danger=True):
             return
-        for l in labels:
-            self.lib.forget(l)
-            self.state.groups.remove_member(self.cat, l)
-        self.lib.save()
+        with self.lib.batch():
+            for l in labels:
+                self.lib.forget(l)
+                self.state.groups.remove_member(self.cat, l)
+            self.lib.save()
         self.sel.clear()
         self.data_changed.emit()
         self.groups_changed.emit()

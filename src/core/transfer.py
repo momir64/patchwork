@@ -6,23 +6,28 @@
 Importing merges: nothing already in your library is deleted or overwritten (posters only fill gaps unless
 `overwrite_posters` is set). The settings (.env, API keys included) and the Spotify / Trakt / PunchPlay sign-ins are only exported / imported when asked for (`settings=True`).
 """
+import copy
 import json
 import zipfile
 from datetime import datetime
 from pathlib import Path
 
 from .config import KEYS, KIND_NAMES, PUNCHPLAY_AUTH_PATH, SPOTIFY_AUTH_PATH, TRAKT_AUTH_PATH, Config
-from . import covers, editions, singles
+from . import covers, editions, prefs, singles
 from .groups import Groups
-from .jsonstore import read_json, write_json
-from .config import ALIASES_PATH
-from .library import Library, add_alias, load_aliases
+from .jsonstore import LOCK, read_json, write_json
+from .library import Library, add_alias, load_aliases, read_aliases
 from .names import norm_key
 
 FORMAT, VERSION, DATA_NAME = "patchwork-export", 1, "patchwork.json"
 
 
 def collect(log=print, settings=False):
+    with LOCK:                                                      # one moment in time, also while a sync runs
+        return _collect(log, settings)
+
+
+def _collect(log, settings):
     groups, kinds = Groups(), {}
     for kind in KIND_NAMES:
         lib = Library(kind)
@@ -32,15 +37,15 @@ def collect(log=print, settings=False):
             "hidden": lib.hidden_items(),
             "removed": sorted(lib.removed_labels.values()),
             "groups": {n: groups.members(kind, n) for n in groups.names(kind)},
-            "metadata": lib.meta.by_label,
+            "metadata": copy.deepcopy(lib.meta.by_label),
             "posters": {l: lib.poster(l).name for l in lib.items if lib.poster(l)},
             "duplicates": editions.export_state(kind),               # which hidden titles are duplicates, "not duplicates" sets...
             "cover_hashes": covers.hashes_of(lib),                   # so the same-cover duplicates are found again at once
             "releases": singles.load_cache(kind) if kind == "albums" else {},      # what was looked up about singles (Spotify / Deezer)
         }
-    aliases = [f"{a} => {b}" for a, b in read_json(ALIASES_PATH, {}).items()]       # exported as "a => b" lines, like before
+    aliases = [f"{a} => {b}" for a, b in read_aliases().items()]       # exported as "a => b" lines, like before
     data = {"format": FORMAT, "version": VERSION, "exported": datetime.now().isoformat(timespec="seconds"),
-            "kinds": kinds, "aliases": aliases}
+            "kinds": kinds, "aliases": aliases, "group_colors": prefs.load().get("group_colors", {})}
     if settings:                                                    # the saved settings (.env), API keys included
         data["settings"] = {k: v for k, v in Config().values.items() if k in KEYS}
         login = read_json(SPOTIFY_AUTH_PATH, {})                    # the Spotify sign-in goes with the settings
@@ -156,6 +161,10 @@ def import_data(path, overwrite_posters=False, log=print, progress=None, setting
         a, b = (x.strip() for x in line.split("=>", 1))
         if norm_key(a) not in known:
             add_alias(a, b)
+    colors = prefs.load().get("group_colors", {})
+    wanted = {**data.get("group_colors", {}), **colors}             # the colors you have win
+    if wanted != colors:
+        prefs.set_value("group_colors", wanted)
     if z:
         z.close()
     if settings and data.get("settings"):

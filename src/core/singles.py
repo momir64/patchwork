@@ -2,9 +2,9 @@
 
 A single whose songs are on an album of the same artist in the library is hidden (like a duplicate edition) while that album is
 there, and shows again when it is gone. Which albums are singles, and which songs they hold, comes from Deezer (see
-sources/releases.py) and is cached in data/albums/releases.json; matching afterwards only reads that cache.
+sources/releases.py) and is cached in data/cache/albums/releases.json; matching afterwards only reads that cache.
 
-Stored in duplicates.json (next to the duplicate state):
+Stored with the duplicate state (curation.json; which titles are hidden for it is part of their records):
   singles        {single: [albums it belongs to]}   confirmed links
   single_hidden  [titles hidden because they are a single of an album]
   not_single     [titles you said are not singles, so they are not offered again]
@@ -14,7 +14,7 @@ import time
 from collections import defaultdict
 
 from . import covers, editions
-from .config import kind_dir
+from .config import cache_dir
 from .jsonstore import read_json, write_json
 from .names import fold, norm_key
 
@@ -34,7 +34,7 @@ def _state(kind=KIND):
 
 
 def _write(d, kind=KIND):
-    write_json(editions._dup_file(kind), d)
+    editions._write_state(kind, d)
 
 
 def singles_map(kind=KIND) -> dict:
@@ -147,7 +147,7 @@ def sweep(lib) -> bool:
 
 # ---- what Deezer said (cache) ---------------------------------------------------------------------------------------
 def _file(kind=KIND):
-    return kind_dir(kind) / "releases.json"
+    return cache_dir(kind) / "releases.json"
 
 
 def load_cache(kind=KIND) -> dict:

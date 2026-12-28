@@ -1,7 +1,7 @@
 """Finds albums that share a cover: a perceptual hash (dHash) per poster, compared only between albums of the same artist.
 
 Hashing is the slow part, so it runs on a thread pool (image decoding releases the GIL) and the results are cached in
-data/albums/cover_hashes.json, keyed by file name + size + modified time. Looking for matches afterwards only compares
+data/cache/albums/cover_hashes.json, keyed by file name + size + modified time. Looking for matches afterwards only compares
 cached hashes, so it is cheap enough to call often."""
 import os
 from collections import defaultdict
@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from PIL import Image, ImageStat
 
-from .config import kind_dir
+from .config import cache_dir
 from .jsonstore import read_json, write_json
 
 HASH_W, HASH_H = 9, 8              # 9x8 grayscale -> 8 comparisons per row x 8 rows = 64 bits
@@ -20,7 +20,7 @@ _cache = {"mtime": None, "data": {}}
 
 
 def _file(kind="albums"):
-    return kind_dir(kind) / "cover_hashes.json"
+    return cache_dir(kind) / "cover_hashes.json"
 
 
 def _load(kind="albums") -> dict:
@@ -168,7 +168,7 @@ _colors = {"mtime": None, "data": {}}
 
 
 def _colors_file(kind="albums"):
-    return kind_dir(kind) / "cover_colors.json"
+    return cache_dir(kind) / "cover_colors.json"
 
 
 def _load_colors(kind="albums") -> dict:
