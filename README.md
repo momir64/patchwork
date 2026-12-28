@@ -13,7 +13,7 @@ It is written in Python with PySide6 (Qt) and also ships with a command-line int
 
 ## Features
 
-- **Syncing.** Sonarr and Radarr for what you own, Trakt or PunchPlay for what you have watched and rated, Last.fm and Spotify (your
+- **Syncing.** Sonarr and Radarr for what you own, Trakt or PunchPlay for what you have watched and rated, Last.fm, ListenBrainz and Spotify (your
   account, or a data export) for what you listen to. Posters and details come from those sources, with TMDB,
   MusicBrainz, Deezer and iTunes as fallbacks.
 - **Your own images.** An *Images* library for any pictures you drop in, with favorites, groups, hiding and color
@@ -57,6 +57,7 @@ connection* button. The same values can be placed in a `.env` file (see `.env.ex
 | Trakt | a Client ID from your own Trakt app, your username, and a sign-in (see below) |
 | PunchPlay | optional; a Client ID from your own PunchPlay app, and a sign-in (see below) |
 | Last.fm | an API key and your username |
+| ListenBrainz | your username (its statistics are public) |
 | TMDB | an API key, used for missing posters and details |
 | Spotify account | your own free Spotify app (see below), for syncing saved albums and top songs and for release years and covers |
 | Spotify file import | nothing to set up; import the data export you can request from Spotify, better for large libraries |
@@ -129,7 +130,7 @@ stick. When packaged, use `patchwork-cli.exe` in place of `python main.py` in th
 Syncing, importing and collages also work without the GUI. Without a command, `main.py` opens the app.
 
 ```
-python main.py sync [sonarr|radarr|trakt|punchplay|lastfm|spotify]
+python main.py sync [sonarr|radarr|trakt|punchplay|lastfm|listenbrainz|spotify]
 python main.py spotify-login
 python main.py trakt-login
 python main.py punchplay-login

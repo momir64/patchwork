@@ -11,8 +11,8 @@ from .core.library import KINDS, Library
 def build_parser():
     p = argparse.ArgumentParser(prog="patchwork", description="Collages of the media you consumed.")
     sub = p.add_subparsers(dest="cmd")
-    s = sub.add_parser("sync", help="update lists/posters from Sonarr, Radarr, Trakt, PunchPlay, Last.fm")
-    s.add_argument("sources", nargs="*", choices=["sonarr", "radarr", "trakt", "punchplay", "lastfm", "spotify"], help="default: all configured")
+    s = sub.add_parser("sync", help="update lists/posters from Sonarr, Radarr, Trakt, PunchPlay, Last.fm, ListenBrainz")
+    s.add_argument("sources", nargs="*", choices=["sonarr", "radarr", "trakt", "punchplay", "lastfm", "listenbrainz", "spotify"], help="default: all configured")
     s.add_argument("--only", nargs="+", choices=["titles", "posters", "metadata", "singles"], help="run just these steps")
     s.add_argument("--kinds", nargs="+", choices=list(KINDS), help="limit posters/metadata to these media types")
     s.add_argument("--refresh-metadata", action="store_true", help="re-fetch metadata even where it exists")
@@ -72,7 +72,7 @@ def run(argv):
         from .sources.sync import STEPS
         cfg = Config()
         libs = {k: Library(k) for k in KINDS}
-        names = a.sources or ["sonarr", "radarr", "trakt", "punchplay", "lastfm", "spotify"]
+        names = a.sources or ["sonarr", "radarr", "trakt", "punchplay", "lastfm", "listenbrainz", "spotify"]
         sources = [x for n in names for x in ((f"{n}_shows", f"{n}_movies") if n in ("trakt", "punchplay") else (n,))]
         res = Sync(cfg, libs, log=print).run(sources, tuple(a.only or STEPS), tuple(a.kinds or KINDS), a.refresh_metadata)
         print("Done:", ", ".join(res) or "nothing to do")

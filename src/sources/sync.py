@@ -4,11 +4,11 @@ from concurrent.futures import ThreadPoolExecutor
 
 from ..core.library import Library, load_aliases
 from ..core.names import norm_key
-from . import arr, covers, lastfm, musicbrainz, punchplay, spotify, spotify_api, spotify_user, tmdb, trakt_user
+from . import arr, covers, lastfm, listenbrainz, musicbrainz, punchplay, spotify, spotify_api, spotify_user, tmdb, trakt_user
 from .http import download_image
 from .trakt import Trakt
 
-SOURCES = ("sonarr", "radarr", "trakt_shows", "trakt_movies", "punchplay_shows", "punchplay_movies", "lastfm", "spotify")
+SOURCES = ("sonarr", "radarr", "trakt_shows", "trakt_movies", "punchplay_shows", "punchplay_movies", "lastfm", "listenbrainz", "spotify")
 STEPS = ("titles", "posters", "metadata", "singles")
 KINDS = ("shows", "movies", "albums")
 
@@ -68,6 +68,8 @@ class Sync:
                 plan.append(("Radarr", "movies", cfg.radarr_ready, lambda: arr.fetch_radarr(cfg)))
             if "lastfm" in sources:
                 plan.append(("Last.fm", "albums", cfg.lastfm_ready, lambda: lastfm.fetch_albums(cfg, self.log, self.progress)))
+            if "listenbrainz" in sources:
+                plan.append(("ListenBrainz", "albums", cfg.listenbrainz_ready, lambda: listenbrainz.fetch_albums(cfg, self.log)))
             if "spotify" in sources:
                 plan.append(("Spotify", "albums", spotify_user.signed_in(cfg), self._spotify_entries))
             trakt = Trakt(cfg.get("TRAKT_CLIENT_ID"), cfg.get("TRAKT_USER"), lambda: trakt_user.token(cfg))
@@ -423,6 +425,9 @@ def test_connection(which, cfg) -> str:
         if which == "lastfm":
             lastfm.check(cfg)
             return "OK - Last.fm user found"
+        if which == "listenbrainz":
+            listenbrainz.check(cfg)
+            return "OK - ListenBrainz user found"
         if which == "spotify":
             spotify_api.check(cfg)
             who = spotify_user.user_name(cfg)

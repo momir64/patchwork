@@ -55,6 +55,9 @@ KEYS = {
     "LASTFM_SOURCE": ("top", "top = your top albums | recent = built from your scrobble history (slower)"),
     "LASTFM_PERIOD": ("overall", "overall | 7day | 1month | 3month | 6month | 12month"),
     "LASTFM_LIMIT": ("1024", "How many of your most played albums to import (0 = all of them)"),
+    "LISTENBRAINZ_USER": ("", "ListenBrainz username (statistics are public, no key needed)"),
+    "LISTENBRAINZ_PERIOD": ("overall", "overall | 7day | 1month | 3month | 6month | 12month"),
+    "LISTENBRAINZ_LIMIT": ("1000", "How many of your most played albums to import (at most 1000, 0 = all of those)"),
     "TMDB_API_KEY": ("", "Fallback posters + genres/countries/creators for shows & movies"),
     "SPOTIFY_CLIENT_ID": ("", "https://developer.spotify.com/dashboard -> your app's Client ID"),
     "SPOTIFY_CLIENT_SECRET": ("", "https://developer.spotify.com/dashboard -> your app's Client secret"),
@@ -123,6 +126,7 @@ class Config:
     radarr_ready = property(lambda self: bool(self.get("RADARR_URL") and self.get("RADARR_API_KEY")))
     trakt_ready = property(lambda self: bool(self.get("TRAKT_CLIENT_ID") and self.get("TRAKT_USER")))
     lastfm_ready = property(lambda self: bool(self.get("LASTFM_API_KEY") and self.get("LASTFM_USER")))
+    listenbrainz_ready = property(lambda self: bool(self.get("LISTENBRAINZ_USER")))
     tmdb_ready = property(lambda self: bool(self.get("TMDB_API_KEY")))
     spotify_ready = property(lambda self: bool(self.get("SPOTIFY_CLIENT_ID") and self.get("SPOTIFY_CLIENT_SECRET")))
 

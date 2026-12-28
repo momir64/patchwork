@@ -70,6 +70,7 @@ SOURCE_INFO = {  # key -> (title, description, config check)
     "punchplay_shows": ("PunchPlay - shows", "Watch history, collection, ratings", lambda c: punchplay.signed_in(c)),
     "punchplay_movies": ("PunchPlay - movies", "Watch history, collection, ratings", lambda c: punchplay.signed_in(c)),
     "lastfm": ("Last.fm", "Your top albums", lambda c: c.lastfm_ready),
+    "listenbrainz": ("ListenBrainz", "Your top albums", lambda c: c.listenbrainz_ready),
     "spotify": ("Spotify", "Saved albums, liked songs, playlists", lambda c: spotify_user.signed_in(c)),
 }
 STEP_INFO = {
@@ -79,7 +80,7 @@ STEP_INFO = {
     "singles": ("Check new albums for singles", "Only artists with new albums; hides nothing"),
 }
 KIND_NAMES = {"shows": "Shows", "movies": "Movies", "albums": "Albums"}
-DEFAULT_SYNC = {"sources": list(SOURCES), "steps": list(STEPS), "kinds": list(KINDS), "force_meta": False, "v": 3}
+DEFAULT_SYNC = {"sources": list(SOURCES), "steps": list(STEPS), "kinds": list(KINDS), "force_meta": False, "v": 4}
 
 
 def sync_choice(saved) -> dict:
@@ -91,6 +92,9 @@ def sync_choice(saved) -> dict:
     if c.get("v", 1) < 3:
         c["sources"] = list(c.get("sources", [])) + [s for s in ("punchplay_shows", "punchplay_movies") if s not in c.get("sources", [])]
         c["v"] = 3
+    if c.get("v", 1) < 4:
+        c["sources"] = list(c.get("sources", [])) + [s for s in ("listenbrainz",) if s not in c.get("sources", [])]
+        c["v"] = 4
     return c
 
 
@@ -158,7 +162,7 @@ class SyncDialog(Modal):
             "steps": [k for k, b in self.boxes["steps"].items() if b.isChecked()],
             "kinds": [k for k, b in self.boxes["kinds"].items() if b.isChecked()],
             "force_meta": self.force.isChecked(),
-            "v": 3,
+            "v": 4,
         }
 
 
@@ -242,6 +246,7 @@ SECTIONS = (
     ("Trakt", "Your watch history and ratings", "trakt", ("TRAKT_CLIENT_ID", "TRAKT_USER", "TRAKT_FAV_MIN_RATING", "TRAKT_SYNC_FAVORITES")),
     ("PunchPlay", "Your watch history and ratings", "punchplay", ("PUNCHPLAY_CLIENT_ID", "PUNCHPLAY_FAV_MIN_RATING", "PUNCHPLAY_SYNC_FAVORITES")),
     ("Last.fm", "Your played albums", "lastfm", ("LASTFM_API_KEY", "LASTFM_USER", "LASTFM_SOURCE", "LASTFM_PERIOD", "LASTFM_LIMIT")),
+    ("ListenBrainz", "Your played albums", "listenbrainz", ("LISTENBRAINZ_USER", "LISTENBRAINZ_PERIOD", "LISTENBRAINZ_LIMIT")),
     ("TMDB", "Posters and details for shows and movies", None, ("TMDB_API_KEY",)),
     ("Spotify", "Your own free Spotify app (developer.spotify.com/dashboard): add the redirect address below, paste its Client ID and "
      "secret, then sign in. The secret is only used for release years and covers.",
@@ -257,6 +262,7 @@ SOURCES_LF = (("Top albums", "top"), ("Listening history", "recent"))
 PERIODS = (("All time", "overall"), ("Last 7 days", "7day"), ("Last month", "1month"), ("Last 3 months", "3month"),
            ("Last 6 months", "6month"), ("Last 12 months", "12month"))
 HINTS = {"LASTFM_LIMIT": "",
+         "LISTENBRAINZ_LIMIT": "The most played albums for the period. ListenBrainz offers at most 1000, 0 imports all of those.",
          "TRAKT_SYNC_FAVORITES": "Off by default. When on, Trakt items rated at or above the value above become favorites on sync.",
          "PUNCHPLAY_SYNC_FAVORITES": "Off by default. When on, PunchPlay items rated at or above the value above become favorites on sync."}
 LIMIT_HINTS = {"top": "The most played of your top albums for the period. 0 imports all.",
@@ -264,7 +270,7 @@ LIMIT_HINTS = {"top": "The most played of your top albums for the period. 0 impo
 NICE = {"SONARR_URL": "Address", "SONARR_API_KEY": "API key", "SONARR_ONLY_DOWNLOADED": "Only downloaded", "RADARR_ONLY_DOWNLOADED": "Only downloaded", "RADARR_ONLY_UNMONITORED": "Only unmonitored", "LASTFM_SOURCE": "Albums from",
         "RADARR_URL": "Address", "RADARR_API_KEY": "API key", "TRAKT_CLIENT_ID": "Client ID", "TRAKT_USER": "Username",
         "TRAKT_SYNC_FAVORITES": "Trakt sync", "TRAKT_FAV_MIN_RATING": "Favorite if rated ≥", "LASTFM_API_KEY": "API key",
-        "LASTFM_USER": "Username", "LASTFM_PERIOD": "Period", "LASTFM_LIMIT": "Albums to import", "TMDB_API_KEY": "API key",
+        "LASTFM_USER": "Username", "LASTFM_PERIOD": "Period", "LASTFM_LIMIT": "Albums to import", "LISTENBRAINZ_USER": "Username", "LISTENBRAINZ_PERIOD": "Period", "LISTENBRAINZ_LIMIT": "Albums to import", "TMDB_API_KEY": "API key",
         "SPOTIFY_CLIENT_ID": "Client ID", "SPOTIFY_CLIENT_SECRET": "Client secret",
         "PUNCHPLAY_CLIENT_ID": "Client ID", "PUNCHPLAY_SYNC_FAVORITES": "PunchPlay sync", "PUNCHPLAY_FAV_MIN_RATING": "Favorite if rated ≥"}
 
@@ -531,9 +537,9 @@ class SettingsDialog(Modal):
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
         form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         for k in keys:
-            if k in ("LASTFM_PERIOD", "LASTFM_SOURCE"):
+            if k in ("LASTFM_PERIOD", "LASTFM_SOURCE", "LISTENBRAINZ_PERIOD"):
                 w = QComboBox()
-                for text, val in (PERIODS if k == "LASTFM_PERIOD" else SOURCES_LF):
+                for text, val in (PERIODS if k.endswith("_PERIOD") else SOURCES_LF):
                     w.addItem(text, val)
                 w.setCurrentIndex(max(0, w.findData(cfg.get(k))))
                 w.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
