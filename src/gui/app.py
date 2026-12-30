@@ -6,16 +6,16 @@ import threading
 
 from PySide6.QtCore import QEvent, QObject, QPointF, QRect, Qt, Signal
 from PySide6.QtGui import QColor, QCursor, QGuiApplication, QIcon, QPainter, QPalette, QPen, QPixmap
-from PySide6.QtWidgets import QApplication, QHBoxLayout, QInputDialog, QMainWindow, QMenu, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QInputDialog, QMainWindow, QMenu, QMessageBox, QStackedWidget, QVBoxLayout, QWidget
 
 from ..core.config import DATA_DIR, RES, Config
-from ..core import editions, singles
+from ..core import editions, jsonstore, library, lock, singles
 from ..core.library import KINDS, LIBRARIES, Library
 from ..sources import Sync
 from ..sources.sync import Cancelled
 from . import icons, theme
 from .colorpicker import pick_color
-from .chrome import EdgeResizer, Polisher, TitleBar, ask_text, enable_snapping, nc_calc_size, round_window_corners
+from .chrome import EdgeResizer, Polisher, TitleBar, ask_text, enable_snapping, nc_calc_size, notify, round_window_corners
 from .collage_page import CollagePage
 from .common import Job
 from .dialogs import DEFAULT_SYNC, LogDialog, SettingsDialog, SyncDialog, sync_choice
@@ -307,7 +307,7 @@ class MainWindow(QMainWindow):
         self.sync_cancel = cancel = threading.Event()
 
         def work(progress):
-            libs = {k: Library(k) for k in KINDS}      # own instances: this runs in a worker thread
+            libs = {k: Library(k) for k in KINDS}      # the same objects the window uses
             sync = Sync(cfg, libs, log=bridge.message.emit, progress=progress, stage=bridge.stage.emit, cancel=cancel)
             try:
                 return sync.run(choice["sources"], choice["steps"], choice["kinds"], choice.get("force_meta", False))
@@ -506,8 +506,17 @@ def main():
     app.setApplicationName("Patchwork")
     app.setWindowIcon(QIcon(str(RES / "assets" / "icon.png")))
     apply_theme(app)
-    win = MainWindow()
+    try:
+        lock.acquire()
+        win = MainWindow()
+    except (lock.Busy, jsonstore.DataError, OSError) as e:
+        QMessageBox.critical(None, "Patchwork", str(e))
+        sys.exit(1)
     if not win.restore_geometry():
         win.center_on_cursor_screen()
     win.show()
+    for line in library.notices + jsonstore.warnings:
+        win.add_log(line)
+    if jsonstore.warnings:
+        notify(win, "Patchwork", "\n\n".join(jsonstore.warnings))
     sys.exit(app.exec())

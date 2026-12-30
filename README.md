@@ -150,14 +150,11 @@ have the same layout as `albums/`.
 ```
 data/
   albums/
-    library.json
-    meta.json
-    groups.json
-    duplicates.json
-    cover_colors.json
-    cover_hashes.json
-    releases.json
+    items.json
+    curation.json
     posters/
+  cache/
+  _backup/
   output/
   aliases.json
   ui.json
@@ -169,13 +166,11 @@ data/
 
 | Path | Contents |
 | --- | --- |
-| `library.json` | titles, favorites, and the hidden and removed ones |
-| `meta.json` | per title: genres, countries, languages, creators, year, IDs, plays and your own edits |
-| `groups.json` | your groups and the titles in them, in order |
-| `duplicates.json` | duplicate sets you marked or rejected, titles hidden as duplicates, and singles linked to their albums |
-| `cover_colors.json`, `cover_hashes.json` | caches for color sorting and duplicate detection (albums) |
-| `releases.json` | cache of what Spotify / Deezer said about an artist's singles and songs (albums) |
+| `items.json` | one record per title with a permanent id: favorite, hidden, genres, countries, languages, creators, year, source IDs, plays, your own edits |
+| `curation.json` | your groups in order, and what you decided about duplicates and singles |
 | `posters/` | one image per title |
+| `cache/` | cover hashes and colors and looked-up releases; safe to delete |
+| `_backup/` | earlier versions of `items.json` and `curation.json` (the last five), and the files of the old format |
 | `output/` | generated collages |
 | `aliases.json` | other spellings of a title, mapped to the one in your list |
 | `ui.json` | window preferences, poster size and group colors |
@@ -183,6 +178,10 @@ data/
 | `trakt_auth.json` | your Trakt sign-in, only part of an export when you include settings |
 | `punchplay_auth.json` | your PunchPlay sign-in, only part of an export when you include settings |
 | `crash.log` | the traceback of the last crash |
+
+Every file is written in one step, so a crash can not leave half of it behind. If one is damaged anyway, the app restores the
+newest backup and tells you; without a backup it stops and leaves the file alone. Only one running copy of the app (window or
+command line) can change the data at a time. Data from versions before this layout is converted on the first start.
 
 **Settings -> Your data** exports all of it to a single file and imports it back. Your settings (`.env`, API keys included) and account sign-ins are left out unless you
 tick **Include settings**, so keep a file made that way private. A Trakt or PunchPlay sign-in moved to another computer keeps working on only one of the two, so sign in again on the other.

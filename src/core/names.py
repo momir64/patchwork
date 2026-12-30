@@ -17,11 +17,32 @@ def safe_filename(label: str) -> str:
     return s or "_"
 
 
-@lru_cache(maxsize=None)
-def norm_key(label: str) -> str:
-    """Loose comparison key: 'Avatar: The Last Airbender' == 'Avatar - The Last Airbender'."""
+_SYMBOLS = "+×÷=−"
+
+
+def symbols_of(part: str) -> str:
+    """The symbols a title starts with when its first word is nothing but them: '÷ (Deluxe)' -> '÷'."""
+    words = part.split()
+    if not words or any(c.isalnum() for c in words[0]):
+        return ""
+    return "".join(c for c in words[0] if c in _SYMBOLS)
+
+
+def old_key(label: str) -> str:
     s = unicodedata.normalize("NFKD", label.casefold())
     return "".join(c for c in s if c.isalnum())
+
+
+@lru_cache(maxsize=None)
+def norm_key(label: str) -> str:
+    """Loose comparison key: 'Avatar: The Last Airbender' == 'Avatar - The Last Airbender'. A title made only of symbols
+    keeps them, so 'Ed Sheeran - +' and 'Ed Sheeran - ×' stay two albums."""
+    s = unicodedata.normalize("NFKD", label.casefold())
+    out = ""
+    for part in s.split(" - "):
+        plain = "".join(c for c in part if c.isalnum())
+        out += symbols_of(part) + plain if plain else "".join(part.replace("|", "").split())
+    return out
 
 
 def fold(text: str) -> str:

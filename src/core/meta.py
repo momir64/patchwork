@@ -1,13 +1,13 @@
 """Per-item metadata (genres, countries, languages, creators, ids...).
 
-Stored as data/<kind>/meta.json, keyed by the item's title so it is easy to read and edit by hand.
+Held in memory by title; stored inside each title's record in data/<kind>/items.json (see records.py).
 """
 import json
 import time
 from collections import Counter
 
 from . import genres
-from .config import kind_dir
+from .jsonstore import locked
 from .names import fold, norm_key
 
 LIST_FIELDS = ("genres", "countries", "languages", "creators")
@@ -44,18 +44,11 @@ def as_list(v):
 
 
 class Meta:
-    def __init__(self, kind):
-        self.kind = kind
-        self.json_path = kind_dir(kind) / "meta.json"
-        self.by_label = {}      # label -> dict   (what is on disk)
-        self._index = {}        # norm_key -> label
+    def __init__(self, kind, by_label, owner):
+        self.kind, self.owner = kind, owner
+        self.by_label = by_label      # label -> dict
         self.dirty = False
-        if self.json_path.is_file():
-            try:
-                self.by_label = json.loads(self.json_path.read_text(encoding="utf-8"))
-            except ValueError:
-                self.by_label = {}
-        self._index = {norm_key(l): l for l in self.by_label}
+        self._index = {norm_key(l): l for l in self.by_label}       # norm_key -> label
         for m in self.by_label.values():           # merge language / country variants in existing data
             langs = sorted({norm_language(x) for x in m.get("languages", [])})
             if langs != m.get("languages", []) and m.get("languages"):
@@ -65,18 +58,18 @@ class Meta:
                 m["countries"], self.dirty = places, True
 
     # ---- persistence
+    @locked
     def save(self):
         if not self.dirty:
             return
-        self.json_path.parent.mkdir(parents=True, exist_ok=True)
-        ordered = dict(sorted(self.by_label.items(), key=lambda kv: kv[0].casefold()))
-        self.json_path.write_text(json.dumps(ordered, ensure_ascii=False, indent=1), encoding="utf-8")
+        self.owner._write(curation=False)
         self.dirty = False
 
     # ---- access
     def get(self, label) -> dict:
         return self.by_label.get(self._index.get(norm_key(label), ""), {})
 
+    @locked
     def update(self, label, new: dict, replace=()):
         """Merge: lists are unioned (or replaced for keys in `replace`), ids merged, other fields take the newest non-empty value."""
         key = self._index.get(norm_key(label))
@@ -111,6 +104,7 @@ class Meta:
         if json.dumps(cur, sort_keys=True) != before:
             self.dirty = True
 
+    @locked
     def stamp_added(self, label, ts=None):
         """Remember when an item joined the library (only the first time)."""
         key = self._index.get(norm_key(label))
@@ -122,6 +116,7 @@ class Meta:
             self.by_label[key]["added"] = ts or time.time()
             self.dirty = True
 
+    @locked
     def rename(self, old, new):
         key = self._index.pop(norm_key(old), None)
         if key is not None:
@@ -129,6 +124,7 @@ class Meta:
             self._index[norm_key(new)] = new
             self.dirty = True
 
+    @locked
     def set_name(self, label, name):
         """The name you chose for an item. Syncs only ever touch `title` (what the source calls it), never this."""
         key = self._index.get(norm_key(label))
@@ -142,12 +138,14 @@ class Meta:
             self.by_label[key].pop("name", None)
         self.dirty = True
 
+    @locked
     def drop(self, label, key):
         cur = self.by_label.get(self._index.get(norm_key(label), ""))
         if cur is not None and key in cur:
             del cur[key]
             self.dirty = True
 
+    @locked
     def set_fields(self, label, fields: dict) -> bool:
         """Values you typed in the metadata editor. A field that differs from what is stored is replaced (empty removes it)
         and remembered in `edited`, so later syncs leave it alone. Returns True when anything changed."""
@@ -183,6 +181,7 @@ class Meta:
         self.dirty = self.dirty or changed
         return changed
 
+    @locked
     def remove(self, label):
         key = self._index.pop(norm_key(label), None)
         if key is not None:

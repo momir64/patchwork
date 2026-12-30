@@ -4,12 +4,12 @@ Everything secret lives in a single .env file in the project root.
 All data is plain files under ./data so it can be browsed/edited by hand:
 
     data/
-      shows|movies|albums/
-        library.json      titles, favorites, hidden and removed titles
-        meta.json         genres, countries, languages, creators, ids ... (keyed by title)
-        groups.json       hand-made groups of this category: {name: [titles]}
-        duplicates.json   duplicate sets marked "not duplicates" and titles hidden as duplicates
+      shows|movies|albums|images/
+        items.json        one record per title: favorite, hidden, genres, creators, ids ... (format: see records.py)
+        curation.json     hand-made groups and what you decided about duplicates and singles
         posters/          <title>.jpg
+      cache/<kind>/       cover hashes / colors and looked-up releases: safe to delete
+      _backup/            earlier versions of items.json and curation.json
       output/             finished collages
       aliases.json        different spellings of one title (older txt files are kept in data/_txt_backup)
 """
@@ -17,12 +17,15 @@ import os
 import sys
 from pathlib import Path
 
+from .jsonstore import write_text
+
 FROZEN = getattr(sys, "frozen", False)                            # running as the packaged .exe
 RES = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))     # bundled read-only files (assets)
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parents[2]   # .env and data/ live next to the exe
 ENV_PATH = ROOT / ".env"
 DATA_DIR = ROOT / "data"
 OUTPUT_DIR = DATA_DIR / "output"
+BACKUP_DIR = DATA_DIR / "_backup"
 ALIASES_PATH = DATA_DIR / "aliases.json"
 SPOTIFY_AUTH_PATH = DATA_DIR / "spotify_auth.json"                  # the Spotify sign-in (a refresh token)
 TRAKT_AUTH_PATH = DATA_DIR / "trakt_auth.json"
@@ -32,6 +35,10 @@ KIND_NAMES = ("shows", "movies", "albums", "images")
 
 def kind_dir(kind: str) -> Path:
     return DATA_DIR / kind
+
+
+def cache_dir(kind: str) -> Path:
+    return DATA_DIR / "cache" / kind
 
 
 # key -> (default, description)
@@ -120,7 +127,7 @@ class Config:
         for k in KEYS:
             if k not in done:
                 lines += [f"# {KEYS[k][1]}", f"{k}={self.values[k]}"]
-        ENV_PATH.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        write_text(ENV_PATH, "\n".join(lines) + "\n")
 
     sonarr_ready = property(lambda self: bool(self.get("SONARR_URL") and self.get("SONARR_API_KEY")))
     radarr_ready = property(lambda self: bool(self.get("RADARR_URL") and self.get("RADARR_API_KEY")))

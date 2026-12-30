@@ -1,5 +1,5 @@
 """Folds the long tail of album tags (MusicBrainz / Last.fm hand out hundreds: 'Post-Punk revival', 'Nwobhm', 'Van Gogh'...)
-into a short list of genres worth filtering by. This only changes what is shown and filtered: the raw tags stay in meta.json,
+into a short list of genres worth filtering by. This only changes what is shown and filtered: the raw tags stay in items.json,
 and search still looks through them.
 
 Rules are tried in order and the first match wins, so put the specific ones first. Tags that match nothing (countries,
