@@ -4,6 +4,7 @@
                    record = {"label", "favorite", "hidden", "hidden_by": ["duplicate" / "single"], "poster", "meta": {...}}
                    "unlisted" marks details that are kept for a title which is not in the list.
     curation.json  {"version": 2, "groups": {name: [id]}, "decisions": {...ids}, "names": {id: title}}
+                   In a set, "=key" stands for a title that is not known any more.
 
 Every title gets an id the first time it is stored and keeps it, also when it is renamed or removed and added again, so groups
 and duplicate decisions stay attached to it. In memory everything is still addressed by title; ids exist in the files.
@@ -130,7 +131,8 @@ def items_document(items, favs, hidden, removed, by_label, index, decisions, pos
 
 
 def read_items(document) -> dict:
-    out = {"items": [], "favs": set(), "hidden": set(), "removed": list(document.get("removed", [])), "by_label": {},
+    out = {"items": [], "favs": set(), "hidden": set(), "removed": list(document.get("removed", [])),
+           "by_label": dict(document.get("spare_meta", {})),
            "posters": {}, "ids": {}, "marks": {field: [] for _, field in MARKS}}
     records = sorted(document["items"].items(), key=lambda kv: bool(kv[1].get("unlisted")))     # listed titles claim their key first
     for ident, entry in records:
@@ -152,7 +154,6 @@ def read_items(document) -> dict:
             out["by_label"][entry.get("meta_as", label)] = entry["meta"]
     for ident, label in document.get("retired", {}).items():
         out["ids"].setdefault(norm_key(label), [ident, label])
-    out["by_label"].update(document.get("spare_meta", {}))
     return out
 
 
@@ -165,7 +166,9 @@ def curation_document(groups, decisions, ids) -> dict:
         return ident
 
     def of_key(key):
-        ident, label = ids.setdefault(key, [secrets.token_hex(6), key])
+        if key not in ids:
+            return "=" + key
+        ident, label = ids[key]
         names[ident] = label
         return ident
 
@@ -195,10 +198,14 @@ def read_curation(document, ids) -> tuple:
     def titles(idents):
         return [t for t in map(title, idents) if t is not None]
 
+    def set_of(parts):
+        known = [(p, p[1:] if p.startswith("=") else title(p)) for p in parts]
+        return "|".join(sorted(t if p.startswith("=") else norm_key(t) for p, t in known if t is not None))
+
     stored, decisions = document.get("decisions", {}), empty_decisions()
-    decisions["separate"] = [set_id(titles(s)) for s in stored.get("separate", [])]
+    decisions["separate"] = [set_of(s) for s in stored.get("separate", [])]
     decisions["manual"] = [titles(g) for g in stored.get("manual", [])]
-    decisions["apart"] = [{"set": set_id(titles(r["set"])), "apart": titles(r["apart"])} for r in stored.get("apart", [])]
+    decisions["apart"] = [{"set": set_of(r["set"]), "apart": titles(r["apart"])} for r in stored.get("apart", [])]
     decisions["singles"] = {title(s): titles(a) for s, a in stored.get("singles", {}).items() if title(s) is not None}
     decisions["not_single"] = titles(stored.get("not_single", []))
     return {name: titles(members) for name, members in document["groups"].items()}, decisions

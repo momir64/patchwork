@@ -1,13 +1,12 @@
 """The one-time conversion of a library from library.json + meta.json + groups.json + duplicates.json (format 1) to
 items.json + curation.json (format 2, see records.py). The old files are never deleted: they are moved to
 data/_backup/before-v2/<kind>/. Nothing is moved until the new files have been read back and found to say the same."""
-import shutil
 import time
 from pathlib import Path
 
 from .jsonstore import load_precious
 from .names import norm_key, old_key, safe_filename, sort_key
-from .records import MARKS, empty_decisions, set_id
+from .records import MARKS, empty_decisions
 
 OLD = ("library.json", "meta.json", "groups.json", "duplicates.json")
 CACHES = ("cover_hashes.json", "cover_colors.json", "releases.json")          # rebuildable: they move to data/cache/<kind>/
@@ -27,14 +26,15 @@ def read(folder: Path, posters: Path) -> dict:
     none = folder / "_no_backups"
     library, meta, groups, dups = (load_precious(folder / name, none, {}) for name in OLD)
     items = sorted(library.get("items", []), key=sort_key)
-    keys = {norm_key(l) for l in items}
+    listed = set(items)
+    keys = {norm_key(l): l for l in items}
     by_old = {old_key(l): l for l in list(meta) + items}
 
     def title(label):
-        return label if norm_key(label) in keys else by_old.get(old_key(label), label)
+        return label if label in listed else keys.get(norm_key(label)) or by_old.get(old_key(label), label)
 
     def sid(stored):
-        return set_id([by_old.get(part, part) for part in stored.split("|")])
+        return "|".join(sorted(norm_key(by_old[part]) if part in by_old else part for part in stored.split("|")))
 
     files = {old_key(p.stem): p.name for p in posters.iterdir() if p.suffix.lower() in IMG_EXT} if posters.is_dir() else {}
     found = {}
@@ -46,13 +46,17 @@ def read(folder: Path, posters: Path) -> dict:
     decisions["separate"] = [sid(s) for s in dups.get("separate", [])]
     decisions["manual"] = [[title(l) for l in g] for g in dups.get("manual", [])]
     decisions["apart"] = [{"set": sid(r["set"]), "apart": [title(l) for l in r["apart"]]} for r in dups.get("apart", [])]
-    decisions["singles"] = {title(s): [title(a) for a in albums] for s, albums in dups.get("singles", {}).items()}
+    spelled = {}
+    for single, albums in dups.get("singles", {}).items():
+        single = title(single)
+        linked = decisions["singles"].setdefault(spelled.setdefault(norm_key(single), single), [])
+        linked += [a for a in map(title, albums) if a not in linked]
     decisions["not_single"] = [title(l) for l in dups.get("not_single", [])]
     return {"items": items, "favs": {norm_key(title(l)) for l in library.get("favorites", [])},
-            "hidden": {norm_key(title(l)) for l in library.get("hidden", [])}, "removed": list(library.get("removed", [])),
+            "hidden": {norm_key(title(l)) for l in library.get("hidden", [])}, "removed": list({norm_key(l): l for l in library.get("removed", [])}.values()),
             "by_label": meta, "posters": found, "ids": {},
             "marks": {field: [title(l) for l in dups.get(field, [])] for _, field in MARKS},
-            "groups": {name: [title(l) for l in members] for name, members in groups.items()}, "decisions": decisions}
+            "groups": {name: list(dict.fromkeys(title(l) for l in members)) for name, members in groups.items()}, "decisions": decisions}
 
 
 def summary(model: dict) -> dict:
@@ -73,11 +77,14 @@ def put_away(folder: Path, cache: Path, backup: Path) -> Path:
     """Move the old files out of the way: the data into a backup folder, the caches to their new place."""
     target = backup / folder.name
     for path in leftovers(folder):
+        dest = target / path.name
         if path.name in CACHES and not (cache / path.name).exists():
-            cache.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(path), str(cache / path.name))
+            dest = cache / path.name
+        elif dest.exists():
+            dest = target / f"{path.stem}.{time.strftime('%Y%m%d-%H%M%S')}{path.suffix}"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            path.replace(dest)
+        except OSError:
             continue
-        target.mkdir(parents=True, exist_ok=True)
-        name = path.name if not (target / path.name).exists() else f"{path.stem}.{time.strftime('%Y%m%d-%H%M%S')}{path.suffix}"
-        shutil.move(str(path), str(target / name))
     return target

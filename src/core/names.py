@@ -41,7 +41,7 @@ def norm_key(label: str) -> str:
     out = ""
     for part in s.split(" - "):
         plain = "".join(c for c in part if c.isalnum())
-        out += symbols_of(part) + plain if plain else "".join(part.split())
+        out += symbols_of(part) + plain if plain else "".join(part.replace("|", "").split())
     return out
 
 
