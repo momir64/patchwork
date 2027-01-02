@@ -391,7 +391,7 @@ class MediaPage(QWidget):
     """kind=... shows one library; group=(kind, name) shows the members of one group (a group has one category)."""
     data_changed = Signal()
     groups_changed = Signal()
-    group_deleted = Signal(str, str)
+    group_deleted = Signal(str, object)
     group_renamed = Signal(str, str, str)
     log = Signal(str)
     cancel_sync = Signal()
@@ -402,6 +402,7 @@ class MediaPage(QWidget):
         super().__init__()
         self.state, self.kind, self.group = state, kind, group
         self.cat = kind or group[0]                     # the category (shows / movies / albums) of everything on this page
+        self.names = [] if kind else [group[1]] if isinstance(group[1], str) else list(group[1])
         self.lib = state.libs[self.cat]
         self.sel, self.last_row, self.last_on = set(), None, True
         self._sel_now, self._sel_history, self._sel_redo = frozenset(), [], []        # for Ctrl+Z
@@ -419,8 +420,11 @@ class MediaPage(QWidget):
 
         # ------------------------------------------------ header
         self.icon_lbl = QLabel()
-        self.icon_lbl.setPixmap(icons.pixmap(KIND_ICON[self.cat], theme.ACCENT, 24) if kind else icons.pixmap("folder", state.group_color(self.cat, group[1]), 24))
-        self.title = label(self.lib.title if kind else group[1], "h1")
+        self.title = label(self.lib.title if kind else "", "h1")
+        if kind:
+            self.icon_lbl.setPixmap(icons.pixmap(KIND_ICON[self.cat], theme.ACCENT, 24))
+        else:
+            self._show_names()
         self.count = label("", "chip")
         self.search = SearchBox("Search images..." if self.images else "Search title, genre, country, creator...")
         self.search.setMinimumWidth(330)
@@ -459,9 +463,12 @@ class MediaPage(QWidget):
             lf.clicked.connect(self.open_list_file)
             head.addWidget(lf)
         else:
+            several = len(self.names) > 1
             for ic, fn, tip in (("edit", self.rename_group, "Rename group"),
-                                ("external", self.open_group_file, "Show the group's txt file"),
-                                ("trash", self.delete_group, "Delete group")):
+                                ("external", self.open_group_file, "Show the groups' txt file" if several else "Show the group's txt file"),
+                                ("trash", self.delete_group, "Delete groups" if several else "Delete group")):
+                if several and ic == "edit":
+                    continue
                 b = button("", ic, "icon", tip)
                 b.clicked.connect(fn)
                 head.addWidget(b)
@@ -527,7 +534,8 @@ class MediaPage(QWidget):
         self.btn_all = button("Select all", "check", tip="Select / unselect everything currently shown")
         self.btn_fav = button("Favorite", "star", tip="Toggle favorite for the selected items")
         self.btn_group = button("Add to group", "folder", tip="Add the selected items to a group")
-        self.btn_unlink = button("Remove from group", "minus-circle", tip="Remove the selected items from this group")
+        self.btn_unlink = button("Remove from group", "minus-circle",
+                                 tip=f"Remove the selected items from {'these groups' if len(self.names) > 1 else 'this group'}")
         self.btn_hide = button("Hide", "eye-off", tip="Hide the selected items (or show them again)")
         self.btn_remove = button("Remove", "trash", "danger", "Remove the selected items")
         self.btn_hide.clicked.connect(self.toggle_hide_selected)
@@ -626,12 +634,37 @@ class MediaPage(QWidget):
             h.addWidget(w)
         return box
 
+    def _show_names(self):
+        several = len(self.names) > 1
+        color = theme.ACCENT if several else self.state.group_color(self.cat, self.names[0])
+        self.icon_lbl.setPixmap(icons.pixmap("folder", color, 24))
+        self.title.setText(f"{len(self.names)} groups" if several else self.names[0])
+        self.title.setToolTip(self._listed(30) if several else "")
+
+    def _listed(self, limit):
+        more = len(self.names) - limit
+        return "\n".join(self.names[:limit]) + (f"\nand {more} more" if more > 0 else "")
+
+    def set_names(self, names):
+        if list(names) == self.names:
+            return
+        self.names = list(names)
+        self.last_row = None
+        self._drop_gone()
+        self._sel_now = frozenset(self.sel)
+        self._sel_history.clear()
+        self._sel_redo.clear()
+        self._show_names()
+
+    def members(self):
+        return list(dict.fromkeys(l for name in self.names for l in self.state.groups.members(self.cat, name)))
+
     # ------------------------------------------------------------ source of items
     def all_items(self, hidden=False, dups=False, single=False):
         """The items of this page. Normally the shown ones; hidden=True gives the ones you hid yourself; dups=True gives
         the ones the duplicates dialog hid; single=True the ones hidden because they are a single of an album."""
         have = set(self.lib.items)
-        names = self.lib.items if self.kind else [l for l in self.state.groups.members(*self.group) if l in have]
+        names = self.lib.items if self.kind else [l for l in self.members() if l in have]
         auto = {norm_key(l) for l in editions.load_dup_hidden(self.cat)} if self.lib.hidden else set()   # hidden by the duplicates dialog
         lone = singles.hidden_keys(self.cat) if (self.cat == "albums" and self.lib.hidden) else set()    # hidden as singles
         if single:
@@ -645,10 +678,13 @@ class MediaPage(QWidget):
     def reload(self):
         """Re-read everything (after sync, rename, group changes...)."""
         if self.group:
-            self.icon_lbl.setPixmap(icons.pixmap("folder", self.state.group_color(self.cat, self.group[1]), 24))
-        self.sel &= set(self.all_items()) | set(self.all_items(hidden=True)) | set(self.all_items(dups=True)) | set(self.all_items(single=True))     # gone items drop out; filtered / hidden ones stay
+            self._show_names()
+        self._drop_gone()
         self.reload_facets()
         self.refresh()
+
+    def _drop_gone(self):
+        self.sel &= set(self.all_items()) | set(self.all_items(hidden=True)) | set(self.all_items(dups=True)) | set(self.all_items(single=True))     # gone items drop out; filtered / hidden ones stay
 
     def reload_facets(self):
         labels = [l for _, l in self.all_items()]
@@ -913,7 +949,7 @@ class MediaPage(QWidget):
         self._label(self.btn_fav, "Unfavorite" if self._fav_state else "Favorite")
         self._label(self.btn_all, "Unselect all" if self._all_selected else "Select all", "x" if self._all_selected else "check")
         self._label(self.btn_group, "Add to group")
-        self._label(self.btn_unlink, "Remove from group")
+        self._label(self.btn_unlink, "Remove from groups" if len(self.names) > 1 else "Remove from group")
         all_hidden = bool(sel) and all(self.lib.is_hidden(l) for _, l in sel)
         self._label(self.btn_hide, "Unhide" if all_hidden else "Hide", "eye" if all_hidden else "eye-off")
         self._label(self.btn_remove, "Remove")
@@ -1014,7 +1050,7 @@ class MediaPage(QWidget):
 
     def group_menu(self):
         menu = QMenu(self)
-        own = self.group[1] if self.group else None
+        own = self.names[0] if len(self.names) == 1 else None
         names = [n for n in self.state.groups.names(self.cat) if n != own]
         for name in names:
             menu.addAction(icons.icon("folder", self.state.group_color(self.cat, name), 16), name, lambda n=name: self.add_to_group(self.selected(), n))
@@ -1033,10 +1069,18 @@ class MediaPage(QWidget):
     def remove_from_group(self):
         sel = self.selected()
         if sel and self.group:
-            self.state.groups.remove_items(self.cat, self.group[1], [l for _, l in sel])
-            self.sel.clear()
-            self.groups_changed.emit()
-            self.reload()
+            self._unlink([l for _, l in sel])
+
+    def _unlink(self, labels):
+        if len(self.names) > 1 and not confirm(self, "Remove from groups", f"Remove {len(labels)} item(s) from all of these "
+                                               f"{len(self.names)} groups?\n\n{self._listed(10)}", "Remove", danger=True):
+            return
+        with self.lib.batch():
+            for name in self.names:
+                self.state.groups.remove_items(self.cat, name, labels)
+        self.sel.clear()
+        self.groups_changed.emit()
+        self.reload()
 
     def rename_group(self):
         new = ask_text(self, "Rename group", f"New name for the group ‘{self.group[1]}’ (the items in it are not changed):", self.group[1], "Rename")
@@ -1047,9 +1091,15 @@ class MediaPage(QWidget):
                 notify(self, "Rename group", "A group with that name already exists.")
 
     def delete_group(self):
-        if confirm(self, "Delete group", f"Delete the group '{self.group[1]}'?\nThe items themselves are not touched.", "Delete", danger=True):
-            self.state.groups.delete(self.cat, self.group[1])
-            self.group_deleted.emit(self.cat, self.group[1])
+        names = list(self.names)
+        title, what = "Delete group", f"the group '{names[0]}'?"
+        if len(names) > 1:
+            title, what = "Delete groups", f"these {len(names)} groups?\n\n{self._listed(10)}\n"
+        if confirm(self, title, f"Delete {what}\nThe items themselves are not touched.", "Delete", danger=True):
+            with self.lib.batch():
+                for name in names:
+                    self.state.groups.delete(self.cat, name)
+            self.group_deleted.emit(self.cat, names)
 
     def open_list_file(self):
         """A txt with the items you see (hidden ones left out), written next to the library's data."""
@@ -1062,8 +1112,8 @@ class MediaPage(QWidget):
 
     def open_group_file(self):
         import os
-        path = self.lib.json_path.with_name(f"group_{safe_filename(self.group[1])}.txt")       # a readable copy of the group
-        path.write_text("\n".join(self.state.groups.members(self.cat, self.group[1])) + "\n", encoding="utf-8")
+        path = self.lib.json_path.with_name(f"group_{safe_filename(self.title.text())}.txt")       # a readable copy of the group
+        path.write_text("\n".join(self.members()) + "\n", encoding="utf-8")
         os.startfile(path)
 
     # ------------------------------------------------------------ hand-off to the collage page
@@ -1113,8 +1163,8 @@ class MediaPage(QWidget):
             sub.addAction(name, lambda n=name: self.add_to_group(items, n))
         sub.addAction("New group...", lambda: self.add_to_group(items, None))
         if self.group:
-            menu.addAction(icons.icon("minus-circle", theme.MUTED, 16), f"Remove from '{self.group[1]}'",
-                           lambda: (self.state.groups.remove_items(self.cat, self.group[1], labels), self.sel.clear(), self.groups_changed.emit(), self.reload()))
+            where = f"these {len(self.names)} groups" if len(self.names) > 1 else f"'{self.names[0]}'"
+            menu.addAction(icons.icon("minus-circle", theme.MUTED, 16), f"Remove from {where}", lambda: self._unlink(labels))
         menu.addSeparator()
         if not many:
             menu.addAction(icons.icon("image", theme.MUTED, 16), "Replace image..." if self.images else "Replace poster...",
@@ -1366,8 +1416,8 @@ class MediaPage(QWidget):
             QApplication.restoreOverrideCursor()
         if added:
             self.lib.save()
-            if self.group:
-                self.state.add_group(self.cat, self.group[1], added)
+            for name in self.names:
+                self.state.add_group(self.cat, name, added)
             self.log.emit(f"Added {len(added)} image(s)")
             self.data_changed.emit()
             if self.group:

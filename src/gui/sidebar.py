@@ -98,7 +98,7 @@ class NavItem(QPushButton):
             self.plus.setCursor(Qt.CursorShape.PointingHandCursor)
             self.plus.clicked.connect(self.plus_clicked)
             h.addWidget(self.plus)
-        self._hover = self._held = False
+        self._hover = self._held = self._picked = self.shift = self.ctrl = False
         self.toggled.connect(lambda _: self._paint())
         self._paint()
 
@@ -106,7 +106,7 @@ class NavItem(QPushButton):
         checked = self.isChecked()
         self.ic.setPixmap(icons.pixmap(self.icon_name, self.tint or (theme.ACCENT_H if checked else theme.MUTED), self.icon_size))
         hl = self.objectName() == "navhl"
-        on = checked or self._hover or self._held or hl
+        on = checked or self._hover or self._held or self._picked or hl
         weight = "font-weight: 600;" if (checked or hl) and not self.sub else ""
         self.txt.setStyleSheet(f"color: {theme.TEXT if on else theme.MUTED}; background: transparent; {weight}")
         self.cnt.setStyleSheet(f"color: {theme.MUTED if on else theme.DIM}; background: transparent;")
@@ -124,10 +124,23 @@ class NavItem(QPushButton):
         self.style().polish(self)
         self._paint()
 
+    def set_picked(self, on):
+        self._picked = on
+        self.setProperty("picked", on)
+        self.style().unpolish(self)
+        self.style().polish(self)
+        self._paint()
+
     def mousePressEvent(self, e):
         if e.button() == Qt.MouseButton.LeftButton:
             self._press = e.position().toPoint()
         super().mousePressEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        self.shift = bool(e.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+        self.ctrl = bool(e.modifiers() & Qt.KeyboardModifier.ControlModifier)
+        super().mouseReleaseEvent(e)
+        self.shift = self.ctrl = False
 
     def mouseMoveEvent(self, e):
         if (self.drag_group and self._press is not None and e.buttons() & Qt.MouseButton.LeftButton
@@ -243,6 +256,7 @@ class Sidebar(QWidget):
     new_group = Signal(str)                # kind
     expanded_changed = Signal(str, bool)   # kind, groups shown
     group_menu = Signal(str, str, QPoint)  # kind, name, global pos
+    groups_picked = Signal(str, object)
     group_moved = Signal(str, str, str, bool)   # kind, dragged group, target group, after the target
     sync_clicked = Signal()
     sync_options = Signal()
@@ -262,6 +276,7 @@ class Sidebar(QWidget):
         self.group = QButtonGroup(self)
         self.group.setExclusive(True)
         self.items, self.group_items, self.group_boxes = {}, {}, {}
+        self.anchor, self.picked, self.current = None, (None, []), ""
         self.expanded = {}
 
         v = QVBoxLayout(self)
@@ -361,7 +376,7 @@ class Sidebar(QWidget):
             it.dropped.connect(lambda src, after, k=kind, nme=name: self.group_moved.emit(k, src, nme, after))
             it.set_count(n)
             key = f"group:{kind}:{name}"
-            it.clicked.connect(lambda _=False, k=key: self.navigate.emit(k))
+            it.clicked.connect(lambda _=False, w=it, k=kind, nme=name: self._group_clicked(w, k, nme))
             it.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             it.customContextMenuRequested.connect(lambda pos, w=it, k=kind, nme=name: self._open_menu(w, k, nme, pos))
             it.set_compact(self.compact)
@@ -402,7 +417,46 @@ class Sidebar(QWidget):
         self.group_menu.emit(kind, name, item.mapToGlobal(pos))     # blocks until the menu closes
         item.hold(False)
 
+    def _group_clicked(self, item, kind, name):
+        names = [k.split(":", 2)[2] for k in self.group_items if k.startswith(f"group:{kind}:")]
+        chosen = set(self.picked[1]) if self.picked[0] == kind else set()
+        if self.current.startswith(f"group:{kind}:"):
+            chosen = {self.current.split(":", 2)[2]}
+        span, anchor = set(), (kind, name)
+        if item.shift and self.anchor and self.anchor[0] == kind and self.anchor[1] in names:
+            first, last = sorted((names.index(self.anchor[1]), names.index(name)))
+            span, anchor = set(names[first:last + 1]), self.anchor
+        if item.ctrl and chosen:
+            chosen = chosen | span if span else chosen ^ {name}
+        else:
+            chosen = span or {name}
+        self.groups_picked.emit(kind, [n for n in names if n in chosen] or [name])
+        self.anchor = anchor
+
+    def pick(self, kind, names):
+        self.picked = (kind, list(names))
+
+    def picked_with(self, kind, name):
+        return list(self.picked[1]) if self.picked[0] == kind and name in self.picked[1] else [name]
+
     def set_current(self, key):
+        self.current = key or ""
+        several = self.current.startswith("groups:")
+        if key and key.startswith("group:"):
+            self.anchor = tuple(key.split(":", 2)[1:])
+        elif not several:
+            self.anchor = None
+        if not several:
+            self.picked = (None, [])
+        for k, it in self.group_items.items():
+            _, kind, name = k.split(":", 2)
+            it.set_picked(kind == self.picked[0] and name in self.picked[1])
+        if several:
+            self.group.setExclusive(False)
+            for b in self.group.buttons():
+                b.setChecked(False)
+            self.group.setExclusive(True)
+            return
         it = self.items.get(key) or self.group_items.get(key)
         if it:
             it.setChecked(True)

@@ -79,6 +79,7 @@ class MainWindow(QMainWindow):
         self.sidebar.navigate.connect(self.go)
         self.sidebar.new_group.connect(self.create_group)
         self.sidebar.group_menu.connect(self.group_context)
+        self.sidebar.groups_picked.connect(self.show_groups)
         self.sidebar.group_moved.connect(self.move_group)
         self.sidebar.sync_clicked.connect(lambda: self.start_sync(sync_choice(self.state.pref("sync", DEFAULT_SYNC))))
         self.sidebar.sync_options.connect(self.sync_options)
@@ -188,6 +189,43 @@ class MainWindow(QMainWindow):
         self.sidebar.set_current(self.current_key)
         self.collage.reload_groups()
 
+    def show_groups(self, kind, names):
+        if len(names) == 1:
+            return self.go(f"group:{kind}:{names[0]}")
+        key = f"groups:{kind}"
+        page = self.page_for.get(key)
+        if page:
+            page.set_names(names)
+            self._stale.add(page)
+        else:
+            page = MediaPage(self.state, group=(kind, names), lazy=True)
+            page.group_deleted.connect(self.group_removed)
+            self._add_media_page(key, page)
+        self.sidebar.pick(kind, names)
+        self.go(key)
+
+    def _rebuild_picked(self, wanted):
+        for kind in LIBRARIES:
+            key = f"groups:{kind}"
+            page = self.page_for.get(key)
+            if not page:
+                continue
+            names = [n for n in page.names if (kind, n) in wanted]
+            if len(names) < 2:
+                self.page_for.pop(key)
+                self._stale.discard(page)
+                self.pages.removeWidget(page)
+                page.deleteLater()
+                if self.current_key == key:
+                    self.current_key = f"group:{kind}:{names[0]}" if names else kind
+                continue
+            page.set_names(names)
+            if self.current_key == key:
+                self.sidebar.pick(kind, names)
+                page.reload()
+            else:
+                self._stale.add(page)
+
     def rebuild_groups(self):
         wanted = {(k, n) for k in LIBRARIES for n in self.state.groups.names(k)}
         for key in [g for g in self.group_pages if g not in wanted]:
@@ -208,6 +246,7 @@ class MainWindow(QMainWindow):
             page.group_renamed.connect(self.group_renamed)
             self._add_media_page(f"group:{key[0]}:{key[1]}", page)
             self.group_pages[key] = page
+        self._rebuild_picked(wanted)
         for k in LIBRARIES:
             self.sidebar.set_groups(k, self._group_rows(k))
         for p in self.all_media_pages():
@@ -225,8 +264,8 @@ class MainWindow(QMainWindow):
             self.rebuild_groups()
             self.go(f"group:{kind}:{name}")
 
-    def group_removed(self, kind, name):
-        self.state.set_group_color(kind, name, None)
+    def group_removed(self, kind, names):
+        self.state.set_group_colors(kind, names, None)
         self.current_key = None
         self.rebuild_groups()
         self.go(kind)
@@ -239,26 +278,33 @@ class MainWindow(QMainWindow):
     def group_context(self, kind, name, pos):
         menu = QMenu(self)
         key = f"group:{kind}:{name}"
-        menu.addAction(icons.icon("mosaic", theme.MUTED, 16), "Make collage", lambda: (self.collage.use_group(kind, name), self.go("collage", picks=False)))
+        names = self.sidebar.picked_with(kind, name)
+        several = len(names) > 1
+        menu.addAction(icons.icon("mosaic", theme.MUTED, 16), f"Make collage ({len(names)} groups)" if several else "Make collage",
+                       lambda: (self.collage.use_groups(kind, names) if several else self.collage.use_group(kind, name),
+                                self.go("collage", picks=False)))
         colors = menu.addMenu(icons.icon("folder", self.state.group_color(kind, name), 16), "Color")
-        current = self.state.group_color(kind, name)
+        current = {self.state.group_color(kind, n) for n in names}
         for col, cname in zip(FOLDER_COLORS, COLOR_NAMES):
-            colors.addAction(swatch(col, selected=(col == current)), cname, lambda c=col: self.set_group_color(kind, name, c))
+            colors.addAction(swatch(col, selected=(current == {col})), cname, lambda c=col: self.set_group_color(kind, names, c))
         colors.addSeparator()
-        colors.addAction("Custom...", lambda: self.pick_group_color(kind, name))
-        colors.addAction("Reset", lambda: self.set_group_color(kind, name, None))
-        menu.addAction(icons.icon("edit", theme.MUTED, 16), "Rename...", lambda: (self.go(key), self.group_pages[(kind, name)].rename_group()))
-        menu.addAction(icons.icon("trash", theme.DANGER, 16), "Delete...", lambda: (self.go(key), self.group_pages[(kind, name)].delete_group()))
+        colors.addAction("Custom...", lambda: self.pick_group_color(kind, names, name))
+        colors.addAction("Reset", lambda: self.set_group_color(kind, names, None))
+        if several:
+            menu.addAction(icons.icon("trash", theme.DANGER, 16), f"Delete {len(names)} groups...", lambda: self.page_for[f"groups:{kind}"].delete_group())
+        else:
+            menu.addAction(icons.icon("edit", theme.MUTED, 16), "Rename...", lambda: (self.go(key), self.group_pages[(kind, name)].rename_group()))
+            menu.addAction(icons.icon("trash", theme.DANGER, 16), "Delete...", lambda: (self.go(key), self.group_pages[(kind, name)].delete_group()))
         menu.exec(pos)
 
-    def set_group_color(self, kind, name, color):
-        self.state.set_group_color(kind, name, color)
+    def set_group_color(self, kind, names, color):
+        self.state.set_group_colors(kind, names, color)
         self.rebuild_groups()
 
-    def pick_group_color(self, kind, name):
+    def pick_group_color(self, kind, names, name):
         c = pick_color(self, QColor(self.state.group_color(kind, name)), "Group color")
         if c:
-            self.set_group_color(kind, name, c.name())
+            self.set_group_color(kind, names, c.name())
 
     # ------------------------------------------------------------ status / log
     def show_log(self):
