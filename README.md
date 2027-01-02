@@ -99,7 +99,8 @@ media types.
 ## Usage
 
 1. **Sync** to fill the libraries.
-2. **Browse** the pages, star favorites and add items to groups. Right-click for rename, hide and remove.
+2. **Browse** the pages, star favorites and add items to groups. Right-click for rename, hide and remove; Shift or Ctrl-click
+   to select several groups.
 3. **Clean up** with the *Resolve duplicates* button on each page. On the Albums page, *Resolve singles* hides
    singles whose songs are already on an album you have (checked on Spotify or Deezer) and puts them under the
    **Singles** tab. They come back if the album is removed. You can also mark one by hand from the right-click menu.

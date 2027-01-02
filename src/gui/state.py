@@ -56,11 +56,15 @@ class AppState(QObject):
         return self.groups.add(kind, name, labels)
 
     def set_group_color(self, kind, name, color):
+        self.set_group_colors(kind, [name], color)
+
+    def set_group_colors(self, kind, names, color):
         colors = dict(self.pref("group_colors", {}))
-        if color:
-            colors[f"{kind}|{name}"] = color
-        else:
-            colors.pop(f"{kind}|{name}", None)
+        for name in names:
+            if color:
+                colors[f"{kind}|{name}"] = color
+            else:
+                colors.pop(f"{kind}|{name}", None)
         self.set_pref("group_colors", colors)
 
     def move_group_color(self, kind, old, new):

@@ -443,6 +443,15 @@ class CollagePage(QWidget):
         self.scope.setCurrentIndex(self.scope.findData("group"))
         self.group.setCurrentIndex(max(0, self.group.findData(f"{kind}|{name}")))
 
+    def use_groups(self, kind, names):
+        members = dict.fromkeys(l for name in names for l in self.state.groups.members(kind, name))
+        items = [(kind, l) for l in members if not self.state.libs[kind].is_hidden(l)]
+        if not items:
+            return self.use_group(kind, names[0])
+        self.use_picks(items, f"{len(items)} shown in {len(names)} groups")
+        self.source.setCurrentText(KIND_TITLES[kind])
+        self.scope.setCurrentIndex(self.scope.findData("picks"))
+
     def source_changed(self, *_):
         """Choosing another media type while 'Selection' is active goes back to 'All items'; the selection itself is kept
         and can be chosen again (which switches the media dropdown back to what it contains)."""

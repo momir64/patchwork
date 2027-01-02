@@ -80,7 +80,7 @@ QPushButton#navhl:checked {{ background: {ACCENT_SOFT}; border-color: {ACCENT}; 
 QPushButton#navsub {{ background: transparent; border: none; border-radius: 6px; text-align: left; padding: 0 12px;
     color: {MUTED}; min-height: 32px; }}
 QPushButton#navsub:hover, QPushButton#navsub[held="true"] {{ background: {SURFACE2}; color: {TEXT}; }}
-QPushButton#navsub:checked {{ background: {ACCENT_SOFT}; color: {TEXT}; }}
+QPushButton#navsub:checked, QPushButton#navsub[picked="true"] {{ background: {ACCENT_SOFT}; color: {TEXT}; }}
 
 QPushButton QLabel#count {{ color: {DIM}; font-size: 12px; font-weight: 400; }}
 
