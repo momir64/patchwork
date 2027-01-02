@@ -396,7 +396,7 @@ class SettingsDialog(Modal):
         b = step(1, "Choose your export files")
         pick = button("Choose files...", "folder")
         pick.clicked.connect(self.pick_spotify)
-        self.sp_list = label("YourLibrary.json and Playlist*.json", "dim", wrap=True)
+        self.sp_list = label("YourLibrary.json, Playlist*.json, Streaming_History_Audio*.json", "dim", wrap=True)
         prow = QHBoxLayout()
         prow.setSpacing(12)
         prow.addWidget(pick)
@@ -413,6 +413,14 @@ class SettingsDialog(Modal):
         self.sp_liked, self.sp_play = QCheckBox("Liked songs"), QCheckBox("Playlists")
         b.addWidget(self.sp_liked)
         b.addWidget(self.sp_play)
+        self.sp_groups = QCheckBox("Create a group for each playlist")
+        grow = QHBoxLayout()
+        grow.setContentsMargins(24, 0, 0, 0)
+        grow.addWidget(self.sp_groups)
+        b.addLayout(grow)
+        self.sp_play.toggled.connect(self.sp_groups.setEnabled)
+        self.sp_history = QCheckBox("Streaming history (songs played 30s or more)")
+        b.addWidget(self.sp_history)
         self.sp_min = UnitSpin("songs", "song")
         self.sp_min.setRange(1, 50)
         self.sp_min.setValue(3)
@@ -427,19 +435,20 @@ class SettingsDialog(Modal):
         b.addLayout(mrow)
 
         def sync_min():
-            on = self.sp_liked.isChecked() or self.sp_play.isChecked()
+            on = self.sp_liked.isChecked() or self.sp_play.isChecked() or self.sp_history.isChecked()
             self.sp_min.setEnabled(on)
             for l in self.sp_min_lbl:
                 l.setEnabled(on)
         self.sp_liked.toggled.connect(sync_min)
         self.sp_play.toggled.connect(sync_min)
+        self.sp_history.toggled.connect(sync_min)
 
         b = step(3, "Then")
         self.sp_covers, self.sp_meta = QCheckBox("Download covers"), QCheckBox("Fetch genres and country")
         b.addWidget(self.sp_covers)
         b.addWidget(self.sp_meta)
         b.addWidget(label("Genres and country are looked up at about 1 artist per second.", "dim", wrap=True))
-        for cb in (self.sp_liked, self.sp_play, self.sp_covers, self.sp_meta):
+        for cb in (self.sp_liked, self.sp_play, self.sp_history, self.sp_covers, self.sp_meta):
             cb.setChecked(True)
 
         self.sp_btn = button("Import albums", "download", "primary")
@@ -470,7 +479,7 @@ class SettingsDialog(Modal):
 
     def clear_spotify(self):
         self.sp_files = []
-        self.sp_list.setText("YourLibrary.json and Playlist*.json")
+        self.sp_list.setText("YourLibrary.json, Playlist*.json, Streaming_History_Audio*.json")
         self.sp_clear.hide()
 
     def run_spotify(self):
@@ -478,7 +487,8 @@ class SettingsDialog(Modal):
             self.sp_out.setText("Choose your Spotify files first.")
             return
         opts = dict(liked=self.sp_liked.isChecked(), playlists=self.sp_play.isChecked(), min_tracks=self.sp_min.value(),
-                    posters=self.sp_covers.isChecked(), metadata=self.sp_meta.isChecked())
+                    posters=self.sp_covers.isChecked(), metadata=self.sp_meta.isChecked(),
+                    groups=self.sp_groups.isChecked(), history=self.sp_history.isChecked())
         files, cfg = list(self.sp_files), self.cfg
         self.cancel_event = cancel = threading.Event()
 

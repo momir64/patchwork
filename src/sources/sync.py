@@ -2,6 +2,7 @@
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
+from ..core.groups import Groups
 from ..core.library import Library, load_aliases
 from ..core.names import norm_key
 from . import arr, covers, lastfm, listenbrainz, musicbrainz, punchplay, spotify, spotify_api, spotify_user, tmdb, trakt_user
@@ -123,11 +124,17 @@ class Sync:
         self.summary.append(f"singles: {r['looked']} artists checked")
         self.log(f"Singles: {len(singles.proposals(lib))} waiting in Resolve singles")
 
-    def import_spotify(self, paths, liked=True, playlists=True, min_tracks=3, posters=True, metadata=False):
+    def import_spotify(self, paths, liked=True, playlists=True, min_tracks=3, posters=True, metadata=False, groups=False, history=True):
         """Add albums from Spotify export files, then (optionally) covers and MusicBrainz genres / country."""
-        found = spotify.entries(paths, liked, playlists, min_tracks)
+        lists = {} if groups and playlists else None
+        found = spotify.entries(paths, liked, playlists, min_tracks, lists, history)
+        for e in found:
+            if "playcount" in e.meta:
+                e.meta["playcount"] = max(e.meta["playcount"], self.libs["albums"].meta.get(self.label(e.title)).get("playcount") or 0)
         self._merge("Spotify", "albums", found)
         self.libs["albums"].save()
+        if lists:
+            self._playlist_groups(found, lists)
         self.kinds = ("albums",)
         if posters:
             self._fill_posters()
@@ -136,6 +143,18 @@ class Sync:
             self._album_years()
             self.libs["albums"].meta.save()
         return self.summary
+
+    def _playlist_groups(self, found, lists):
+        labels = {norm_key(e.title): e.label for e in found if e.label}
+        groups, count = Groups(), 0
+        with self.libs["albums"].batch():
+            for name, albums in lists.items():
+                members = {labels[key] for artist, album in albums if (key := norm_key(f"{artist} - {album}")) in labels}
+                if members:
+                    groups.add("albums", name, members)
+                    count += 1
+        self.log(f"[Spotify] {count} playlist groups")
+        self.summary.append(f"groups: {count}")
 
     # ------------------------------------------------------------ merging
     def _merge(self, name, kind, entries):
@@ -146,7 +165,7 @@ class Sync:
                 continue
             if kind == "albums" and e.album:
                 old = lib.canonical(e.album)    # old lists had album names without artist -> upgrade them
-                if old and not lib.has(label):
+                if old and not lib.has(label) and not old.casefold().startswith(f"{e.meta.get('creators')} - ".casefold()):
                     lib.rename(old, label)
             if lib.add(label):
                 added += 1

@@ -60,7 +60,7 @@ connection* button. The same values can be placed in a `.env` file (see `.env.ex
 | ListenBrainz | your username (its statistics are public) |
 | TMDB | an API key, used for missing posters and details |
 | Spotify account | your own free Spotify app (see below), for syncing saved albums and top songs and for release years and covers |
-| Spotify file import | nothing to set up; import the data export you can request from Spotify, better for large libraries |
+| Spotify file import | nothing to set up; import the data export you can request from Spotify (see below), better for large libraries |
 
 To set up Trakt:
 
@@ -79,6 +79,15 @@ To set up the Spotify account:
 1. Create a free app in the [Spotify developer dashboard](https://developer.spotify.com/dashboard) and add the redirect URI from the settings.
 2. Paste its Client ID and secret on the **Spotify** page in the app Settings and press *Sign in*.
 3. Choose what to import. Top songs are on by default.
+
+To import from Spotify's data export:
+
+1. Open your [account privacy page](https://www.spotify.com/account/privacy/) and, under *Download your data*, request *Account data* (your library and playlists), *Extended streaming history*, or both.
+2. Confirm the request in the email Spotify sends. The download links follow by email: account data usually within 5 days, the extended history can take up to 30.
+3. Unzip the downloads. Patchwork reads `YourLibrary.json` and `Playlist*.json` from the account data, and `Streaming_History_Audio*.json` from the extended history. The `StreamingHistory_music*.json` files in the account data have no album names, so they are not used.
+4. On the **Spotify** page in the app Settings, under *Import from file*, choose the files and press *Import albums*. A new choice replaces the previous one, so to import both downloads together, put the files in one folder first.
+
+Saved albums are always imported. Other albums need at least 3 different songs (adjustable) among your liked songs, playlists and history. *Create a group for each playlist* also puts the imported albums into groups named after your playlists.
 
 API keys and the account sign-ins are stored in plain text in `.env` and `data/`.
 
