@@ -146,7 +146,7 @@ class Sync:
                 continue
             if kind == "albums" and e.album:
                 old = lib.canonical(e.album)    # old lists had album names without artist -> upgrade them
-                if old and not lib.has(label):
+                if old and not lib.has(label) and not old.casefold().startswith(f"{e.meta.get('creators')} - ".casefold()):
                     lib.rename(old, label)
             if lib.add(label):
                 added += 1
