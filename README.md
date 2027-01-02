@@ -1,6 +1,6 @@
 # Patchwork
 
-A desktop app that collects the shows, movies and albums you watch and listen to, and turns them into poster collages.
+A desktop app that collects the shows, movies and albums you watch and listen to, and turns them into collages.
 
 [![Patchwork album library](docs/screenshots/library-albums.webp)](docs/screenshots/library-albums.png)
 
