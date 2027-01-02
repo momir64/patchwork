@@ -142,6 +142,10 @@ class NavItem(QPushButton):
         super().mouseReleaseEvent(e)
         self.shift = self.ctrl = False
 
+    def nextCheckState(self):
+        if not (self.shift or self.ctrl):
+            super().nextCheckState()
+
     def mouseMoveEvent(self, e):
         if (self.drag_group and self._press is not None and e.buttons() & Qt.MouseButton.LeftButton
                 and (e.position().toPoint() - self._press).manhattanLength() > 8):
